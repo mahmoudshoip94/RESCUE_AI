@@ -320,7 +320,7 @@ function renderAgent(agent) {
   document.querySelector("#agent-status-title").textContent = isAgentTrained ? `${agent.algorithm} ready` : "Agent has not been trained";
   const successRate = typeof agent.last_training_success_rate === "number" ? ` · latest training-window success ${(agent.last_training_success_rate * 100).toFixed(1)}%` : "";
   document.querySelector("#agent-status-detail").textContent = isAgentTrained
-    ? `${agent.training_episodes} training episodes · ${agent.states_learned} states learned${successRate} · in-memory policy`
+    ? `${agent.training_episodes} training episodes · ${agent.states_learned} states learned${successRate} · saved locally`
     : "Train the policy before running or evaluating the agent.";
   document.querySelector("#agent-ready-label").textContent = isAgentTrained ? `${agent.training_episodes} episodes trained` : "Train the agent first";
   syncMissionControls();
@@ -342,8 +342,21 @@ async function handleTraining(event) {
   document.querySelector("#agent-status-title").textContent = `Training Q-Learning · ${episodes} episodes`;
   document.querySelector("#agent-status-detail").textContent = "The backend is running the training episodes. This may take a moment.";
   try {
-    const payload = await apiRequest("/api/agent/train", { method: "POST", body: { episodes, seed }, timeout: API_TIMEOUT_MS });
-    renderAgent(payload.agent);
+    const { job } = await apiRequest("/api/agent/train", { method: "POST", body: { episodes, seed } });
+    while (true) {
+      await wait(400);
+      const status = await apiRequest("/api/training");
+      if (status.job.id !== job.id) throw new Error("Training job changed. Check agent status.");
+      if (status.job.status === "completed") {
+        renderAgent(status.agent);
+        break;
+      }
+      if (["cancelled", "failed"].includes(status.job.status)) {
+        throw new Error(status.job.error || "Training cancelled.");
+      }
+      document.querySelector("#agent-status-detail").textContent =
+        `${status.job.completed} / ${status.job.total} episodes completed`;
+    }
   } catch (error) {
     showError(trainingError, error.message);
     try { await loadAgent(); } catch { /* Preserve the original training error. */ }

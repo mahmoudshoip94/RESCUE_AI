@@ -1,8 +1,8 @@
-# RESCUE_AI — V3 Phase 1
+# RESCUE_AI — V3 Phase 2
 
 Train one autonomous responder to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 
-[Phase 1 engine, verification and limitations](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
+[Phase 2 training API and experiments](docs/V3_PHASE_2.md) · [Phase 1 engine](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
 
 ## Run locally
 
@@ -31,16 +31,18 @@ Port 8000 is reserved in the onboarding environment. Use the saved cloud startup
 ## Architecture and files
 
 - `frontend/index.html`, `style.css` and `script.js` provide the dashboard, grid, controls, health check and evaluation table. JavaScript calls the separate JSON API.
-- `backend/app/__main__.py` runs the HTTP service and owns one shared mission and agent in memory.
-- `backend/app/environment.py` handles transitions, rewards, state and observations. `backend/app/maps.py` defines difficulties and validates layouts. `backend/app/agent.py` implements learning and evaluation.
+- `backend/app/__main__.py` runs the HTTP service and owns one shared mission and serves policies from the active model bundle.
+- `backend/app/environment.py` handles transitions, rewards, state and observations. `backend/app/maps.py` defines difficulties and validates layouts. `backend/app/agent.py` defines the policies. `training.py` runs episodes and `jobs.py` manages background jobs and local models.
 - `backend/tests/` covers environment and learning behavior. `backend/requirements.txt` has no package entries. `run.bat` launches both local services on Windows.
 - `docs/` contains the baseline reference and historical project material.
 
 ## Learning model and limitations
 
-The hashable state includes layout information, position, rescue status, remaining steps and dynamic change phase. The API supports fixed, random and dynamic missions. The existing Q-learning trainer and evaluator use fixed maps only. No pathfinding guides the policy, and the learned table does not transfer automatically to unseen layouts.
+The backend supports Q-Learning, SARSA, Expected SARSA and an equal-weight ensemble on fixed, random and dynamic maps. The existing dashboard trains Q-Learning on fixed maps. Use the [backend API](docs/V3_PHASE_2.md) for other configurations. Conditioning on nearby terrain and victim offsets improves reuse on familiar maps. Transfer to generated maps remains weak.
 
-Training replaces the policy and blocks other API work. Restarting clears the mission and model. The baseline-v2 tag preserves the original implementation and tests.
+Training runs in the background. The latest completed bundle in `models/phase2/` loads on restart. The current mission is transient. The baseline-v2 tag preserves the original implementation and tests.
+
+Reproduce the experiment tables and curves from the repository root with `python -m backend.experiments` followed by `python -m backend.report`. See [the measured summary](docs/phase2-summary.csv).
 
 ## Tests
 
@@ -54,4 +56,4 @@ The suite covers Python logic. For a browser smoke test, follow the three steps 
 
 ## Historical scope
 
-The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality. V3 Phase 1 has no SARSA, Expected SARSA, ensemble, algorithm selector, learning curves, voice controls, multi-agent coordination, online adaptation during play, automatic difficulty adjustment or hierarchical RL.
+The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality. Voice controls, multi-agent coordination, online adaptation during play, automatic difficulty adjustment and hierarchical RL remain outside Phase 2.

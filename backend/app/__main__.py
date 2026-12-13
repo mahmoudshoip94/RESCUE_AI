@@ -1,10 +1,13 @@
 """Run the local rescue API with ``python -m backend.app``."""
 
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
 from urllib.parse import urlsplit
 
-from .agent import evaluate_agent, train_agent
+from .agent import encode
+from .jobs import TrainingJobs
+from .training import Config, evaluate
 from .environment import ACTIONS, SCENARIOS, RescueEnvironment
 
 
@@ -12,10 +15,19 @@ HOST = "127.0.0.1"
 PORT = 8000
 FRONTEND_ORIGIN = "http://127.0.0.1:3000"
 MAX_REQUEST_BYTES = 16_384
-MAX_TRAINING_EPISODES = 20_000
 
 active_mission = None
-active_agent = None
+jobs = TrainingJobs()
+mission_lock = Lock()
+
+
+def scenario_id(value):
+    for index, scenario in enumerate(SCENARIOS):
+        if type(value) is int and value == index:
+            return index
+        if isinstance(value, str) and scenario.name.lower() == value.lower():
+            return index
+    raise ValueError("Unknown scenario name or ID")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -75,17 +87,24 @@ class Handler(BaseHTTPRequestHandler):
                 ]
             })
         elif path == "/api/mission":
-            if active_mission is None:
+            with mission_lock:
+                snapshot = active_mission.snapshot() if active_mission else None
+            if snapshot is None:
                 self._send_json(404, {"error": "no_active_mission", "message": "Create a mission with POST /api/mission/reset"})
             else:
-                self._send_json(200, {"mission": active_mission.snapshot()})
-        elif path == "/api/agent":
-            self._send_json(200, {"agent": active_agent.status() if active_agent else {"algorithm": "Q-Learning", "trained": False, "training_episodes": 0, "training_scenarios": [], "states_learned": 0, "last_training_success_rate": None, "persistence": "in memory; cleared when the backend restarts"}})
+                self._send_json(200, {"mission": snapshot})
+        elif path in ("/api/agent", "/api/training"):
+            self._send_json(200, jobs.status())
+        elif path == "/api/training/metrics":
+            with jobs.lock:
+                result = {"model_id": jobs.model_id, "history": jobs.history}
+            self._send_json(200, result)
+        elif path == "/api/models":
+            self._send_json(200, {"models": jobs.saved()})
         else:
             self._send_json(404, {"error": "not_found"})
 
     def do_POST(self):
-        global active_agent, active_mission
         path = self._request_path()
         try:
             payload = self._read_json()
@@ -96,80 +115,60 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "invalid_request", "message": str(exc)})
             return
 
-        if path == "/api/mission/reset":
-            scenario = payload.get("scenario", 0)
-            if isinstance(scenario, str):
-                scenario_id = next((i for i, item in enumerate(SCENARIOS) if item.name.lower() == scenario.lower()), None)
-            elif isinstance(scenario, int) and not isinstance(scenario, bool):
-                scenario_id = scenario if 0 <= scenario < len(SCENARIOS) else None
+        try:
+            if path == "/api/agent/train":
+                self._send_json(202, {"job": jobs.start(Config(**payload))})
+            elif path == "/api/training/cancel":
+                self._send_json(200, {"job": jobs.cancel(payload.get("id"))})
+            elif path == "/api/models/load":
+                jobs.load(payload.get("id"))
+                self._send_json(200, jobs.status())
+            elif path == "/api/mission/reset":
+                self._reset(payload)
+            elif path in ("/api/agent/evaluate", "/api/mission/agent-step"):
+                try:
+                    policy = jobs.policy(payload.get("algorithm"))
+                except ValueError as error:
+                    self._send_json(409, {"error": "agent_not_trained", "message": str(error)})
+                    return
+                if path == "/api/agent/evaluate":
+                    scenario = payload.get("scenario")
+                    ids = None if scenario is None else [scenario_id(scenario)]
+                    result = evaluate(policy, payload.get("episodes", 100), payload.get("seed", 9000),
+                                      ids, payload.get("map_type", "fixed"))
+                    self._send_json(200, result)
+                else:
+                    self._step(policy)
             else:
-                scenario_id = None
-            seed = payload.get("seed")
-            if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
-                self._send_json(400, {"error": "invalid_request", "message": "seed must be an integer"})
-                return
-            if scenario_id is None:
-                self._send_json(400, {"error": "invalid_request", "message": "scenario must be a known scenario name or ID"})
-                return
-            try:
-                active_mission = RescueEnvironment(
-                    scenario_id, seed=seed, map_type=payload.get("map_type", "fixed")
-                )
-            except ValueError as exc:
-                self._send_json(400, {"error": "invalid_request", "message": str(exc)})
-                return
-            self._send_json(201, {"mission": active_mission.snapshot()})
-        elif path == "/api/agent/train":
-            episodes = payload.get("episodes", 4000)
-            seed = payload.get("seed", 11)
-            if not isinstance(episodes, int) or isinstance(episodes, bool) or not 1 <= episodes <= MAX_TRAINING_EPISODES:
-                self._send_json(400, {"error": "invalid_request", "message": f"episodes must be an integer from 1 to {MAX_TRAINING_EPISODES}"})
-                return
-            if not isinstance(seed, int) or isinstance(seed, bool):
-                self._send_json(400, {"error": "invalid_request", "message": "seed must be an integer"})
-                return
-            active_agent = train_agent(episodes, seed)
-            self._send_json(200, {"agent": active_agent.status()})
-        elif path == "/api/agent/evaluate":
-            if active_agent is None or not active_agent.trained_episodes:
-                self._send_json(409, {"error": "agent_not_trained", "message": "Train the agent with POST /api/agent/train first"})
-                return
-            episodes = payload.get("episodes", 100)
-            seed = payload.get("seed", 9000)
-            scenario = payload.get("scenario")
-            if not isinstance(episodes, int) or isinstance(episodes, bool) or not 1 <= episodes <= 1000:
-                self._send_json(400, {"error": "invalid_request", "message": "episodes must be an integer from 1 to 1000"})
-                return
-            if not isinstance(seed, int) or isinstance(seed, bool):
-                self._send_json(400, {"error": "invalid_request", "message": "seed must be an integer"})
-                return
-            if scenario is None:
-                scenario_ids = None
-            elif isinstance(scenario, str):
-                scenario_id = next((i for i, item in enumerate(SCENARIOS) if item.name.lower() == scenario.lower()), None)
-                scenario_ids = [scenario_id] if scenario_id is not None else None
-            elif isinstance(scenario, int) and not isinstance(scenario, bool) and 0 <= scenario < len(SCENARIOS):
-                scenario_ids = [scenario]
-            else:
-                self._send_json(400, {"error": "invalid_request", "message": "scenario must be a known scenario name or ID"})
-                return
-            if scenario is not None and scenario_ids is None:
-                self._send_json(400, {"error": "invalid_request", "message": "scenario must be a known scenario name or ID"})
-                return
-            self._send_json(200, evaluate_agent(active_agent, episodes, seed, scenario_ids))
-        elif path == "/api/mission/agent-step":
+                self._send_json(404, {"error": "not_found"})
+        except (ValueError, TypeError) as error:
+            self._send_json(400, {"error": "invalid_request", "message": str(error)})
+        except RuntimeError as error:
+            self._send_json(409, {"error": "conflict", "message": str(error)})
+
+    def _reset(self, payload):
+        global active_mission
+        mission = RescueEnvironment(scenario_id(payload.get("scenario", 0)), payload.get("seed"),
+                                    map_type=payload.get("map_type", "fixed"))
+        snapshot = mission.snapshot()
+        with mission_lock:
+            active_mission = mission
+        self._send_json(201, {"mission": snapshot})
+
+    def _step(self, policy):
+        with mission_lock:
             if active_mission is None:
-                self._send_json(404, {"error": "no_active_mission", "message": "Create a mission with POST /api/mission/reset"})
-            elif active_agent is None or not active_agent.trained_episodes:
-                self._send_json(409, {"error": "agent_not_trained", "message": "Train the agent with POST /api/agent/train first"})
+                status = 404
+                result = {"error": "no_active_mission", "message": "Create a mission with POST /api/mission/reset"}
             elif active_mission.done:
-                self._send_json(409, {"error": "mission_finished", "message": "Reset the mission before taking another step"})
+                status = 409
+                result = {"error": "mission_finished", "message": "Reset the mission before taking another step"}
             else:
-                state = active_mission.state()
-                action_id = active_agent.select_action(state, active_mission.allowed_actions())
-                self._send_json(200, active_mission.step(ACTIONS[action_id]))
-        else:
-            self._send_json(404, {"error": "not_found"})
+                status = 200
+                state = encode(active_mission, policy.representation)
+                action = policy.select_action(state, active_mission.allowed_actions())
+                result = active_mission.step(ACTIONS[action])
+        self._send_json(status, result)
 
     def do_PUT(self):
         self._send_json(405, {"error": "method_not_allowed"})
@@ -186,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     try:
-        server = HTTPServer((HOST, PORT), Handler)
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError as exc:
         raise SystemExit(
             f"Could not start backend on {HOST}:{PORT}: {exc}. "
