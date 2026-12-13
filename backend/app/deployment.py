@@ -8,7 +8,7 @@ import random
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-from .agent import Ensemble, QLearningAgent, encode, greedy
+from .agent import Ensemble, SarsaAgent, encode, greedy
 from .environment import ACTIONS
 from .jobs import FORMAT, pack, unpack
 from .rescue import RescuePolicy, Responders
@@ -24,22 +24,26 @@ class Deployment:
         self.seconds = 0.
         self.file = None
         self.team = None
+        self.pending = None
+        self.memory = deepcopy(policy) if self.online else policy
+        self.learners = getattr(self.memory, "members", (self.memory,))
         if isinstance(policy, RescuePolicy):
-            self.memory = deepcopy(policy) if self.online else policy
             self.team = Responders(env, self.memory, self.rng)
-        else:
-            source = policy.members[0] if isinstance(policy, Ensemble) else policy
-            self.memory = QLearningAgent(seed, source.alpha, source.gamma, policy.representation)
-            self.memory.name = policy.name
         if self.online and directory is not None:
-            self.file = directory / "online" / f"{model_id}-{policy.name}.json.gz"
+            # Phase 3 single-table overlays cannot represent the voting policy.
+            self.file = directory / "online" / f"{model_id}-{policy.name}-v2.json.gz"
             if self.file.exists():
-                with gzip.open(self.file, "rt") as stream:
-                    data = json.load(stream)
-                if (data["format"] != FORMAT or data["source"] != model_id
-                        or data["model"]["algorithm"] != policy.name):
-                    raise ValueError("Incompatible deployment memory")
-                unpack(self.memory, data["model"])
+                try:
+                    with gzip.open(self.file, "rt") as stream:
+                        data = json.load(stream)
+                    records = data["models"]
+                    if (data["format"] != FORMAT or data["source"] != model_id
+                            or [m["algorithm"] for m in records] != [a.name for a in self.learners]):
+                        raise ValueError("Incompatible deployment memory")
+                    for learner, record in zip(self.learners, records):
+                        unpack(learner, record)
+                except (KeyError, TypeError, AttributeError, IndexError) as error:
+                    raise ValueError("Damaged deployment memory") from error
         self.model_id = model_id
 
     def save(self):
@@ -49,7 +53,7 @@ class Deployment:
         with NamedTemporaryFile(dir=self.file.parent, delete=False) as temp:
             try:
                 with gzip.open(temp, "wt", compresslevel=1) as stream:
-                    json.dump(dict(format=FORMAT, source=self.model_id, model=pack(self.memory),
+                    json.dump(dict(format=FORMAT, source=self.model_id, models=[pack(a) for a in self.learners],
                                    events=self.events, updates=self.updates, seconds=self.seconds),
                               stream, allow_nan=False)
                 temp.close()
@@ -59,12 +63,12 @@ class Deployment:
                 if os.path.exists(temp.name):
                     os.unlink(temp.name)
 
-    def scores(self, state, allowed):
-        if state in self.memory.q_values:
-            return self.memory.values(state)
-        if isinstance(self.base, Ensemble):
-            return self.base.values(state, allowed, self.rng)
-        return self.base.values(state)
+    def choose(self, key, allowed, epsilon):
+        if epsilon and self.rng.random() < epsilon:
+            return self.rng.choice(allowed)
+        scores = (self.memory.values(key, allowed, self.rng)
+                  if isinstance(self.memory, Ensemble) else self.memory.values(key))
+        return greedy(scores, allowed, self.rng)
 
     def step(self):
         env = self.env
@@ -78,23 +82,19 @@ class Deployment:
         else:
             key = encode(env, self.base.representation)
             allowed = env.allowed_actions()
-            scores = self.scores(key, allowed)
-            if epsilon and self.rng.random() < epsilon:
-                index = self.rng.choice(allowed)
-            else:
-                index = greedy(scores, allowed, self.rng)
+            index = self.pending if self.pending is not None else self.choose(key, allowed, epsilon)
+            self.pending = None
             action = ACTIONS[index]
             reward = env.advance(action)
             if adapting:
-                # Sparse off-policy continuation, initialized from the frozen policy.
-                row = self.memory.q_values.setdefault(key, list(scores))
-                target = reward
-                if not env.done:
-                    following = encode(env, self.base.representation)
-                    mask = env.allowed_actions()
-                    future = self.scores(following, mask)
-                    target += self.memory.gamma * max(future[a] for a in mask)
-                row[index] += self.memory.alpha * (target - row[index])
+                following = encode(env, self.base.representation)
+                mask = env.allowed_actions() if not env.done else ()
+                # SARSA bootstraps from the action actually executed next, including a team vote.
+                if mask and any(isinstance(a, SarsaAgent) for a in self.learners):
+                    self.pending = self.choose(following, mask, epsilon)
+                for learner in self.learners:
+                    learner.update(key, index, reward, following, env.done, mask,
+                                   next_action=self.pending, epsilon=epsilon)
         if adapting:
             self.seconds += perf_counter() - start
             self.updates += 1

@@ -2,10 +2,12 @@
 
 import json
 import subprocess
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from .dashboard import comparison, studies
 from .deployment import Deployment
 from .jobs import TrainingJobs
 from .training import Config, evaluate
@@ -100,9 +102,18 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ("/api/agent", "/api/training"):
             self._send_json(200, jobs.status())
         elif path == "/api/training/metrics":
-            with jobs.lock:
-                result = {"model_id": jobs.model_id, "history": jobs.history}
+            offset = parse_qs(urlsplit(self.path).query).get("offset", ["0"])[0]
+            if not offset.isdecimal() or len(offset) > 6:
+                return self._send_json(400, {"message": "Invalid offset"})
+            result = jobs.metrics(int(offset))
+            if "compact" in parse_qs(urlsplit(self.path).query):
+                result["history"] = [{k: v for k, v in r.items() if k != "robots"} for r in result["history"]]
             self._send_json(200, result)
+        elif path == "/api/studies":
+            self._send_json(200, {"rows": studies()})
+        elif path == "/api/voice":
+            from .calibration import status
+            self._send_json(200, status())
         elif path == "/api/models":
             self._send_json(200, {"models": jobs.saved()})
         else:
@@ -110,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self._request_path()
-        if path == "/api/voice":
+        if path in ("/api/voice", "/api/voice/record"):
             self._voice()
             return
         try:
@@ -138,8 +149,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(sound)))
                 self.end_headers()
                 self.wfile.write(sound)
+            elif path == "/api/voice/calibrate":
+                from .calibration import calibrate
+                self._send_json(200, calibrate(payload.get("human")))
+            elif path == "/api/comparison":
+                rows = comparison(jobs, payload.get("model_id"), scenario_id(payload.get("scenario")),
+                                  payload.get("map_type"), payload.get("episodes"))
+                self._send_json(200, {"rows": rows})
             elif path == "/api/agent/train":
-                self._send_json(202, {"job": jobs.start(Config(**payload))})
+                with mission_lock:
+                    job = jobs.start(Config(**payload))
+                self._send_json(202, {"job": job})
             elif path == "/api/training/cancel":
                 self._send_json(200, {"job": jobs.cancel(payload.get("id"))})
             elif path == "/api/models/load":
@@ -160,28 +180,31 @@ class Handler(BaseHTTPRequestHandler):
                                       ids, payload.get("map_type", "fixed"))
                     self._send_json(200, result)
                 else:
-                    self._step(policy, model_id)
+                    self._step(policy, model_id, payload)
             else:
                 self._send_json(404, {"error": "not_found"})
         except (ValueError, TypeError) as error:
             self._send_json(400, {"error": "invalid_request", "message": str(error)})
-        except (OSError, EOFError):
-            self._send_json(500, {"message": "Deployment memory unavailable"})
+        except (OSError, EOFError, zlib.error):
+            self._send_json(500, {"message": "Local storage unavailable"})
         except RuntimeError as error:
             self._send_json(409, {"error": "conflict", "message": str(error)})
 
     def _voice(self):
-        from . import voice
+        from . import calibration
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if self.headers.get_content_type() != "audio/wav" or not 44 <= length <= 100000:
                 raise ValueError("Send a mono WAV up to three seconds")
-            if not voice.MODEL.exists():
-                self._send_json(409, {"message": "Train a local voice model from recordings first."})
-                return
-            with voice.np.load(voice.MODEL, allow_pickle=False) as model:
-                result = voice.recognize(self.rfile.read(length), model)
+            audio = self.rfile.read(length)
+            if self._request_path().endswith("/record"):
+                args = parse_qs(urlsplit(self.path).query)
+                result = calibration.record(audio, args.get("split", [""])[0], args.get("word", [""])[0])
+            else:
+                result = calibration.recognize(audio)
             self._send_json(200, result)
+        except RuntimeError as error:
+            self._send_json(409, {"message": str(error)})
         except (ValueError, OSError, KeyError) as error:
             self._send_json(400, {"message": str(error)})
 
@@ -195,14 +218,22 @@ class Handler(BaseHTTPRequestHandler):
             session = None
             if payload.get("algorithm"):
                 policy, model_id, _ = jobs.selection(payload["algorithm"])
+                if payload.get("model_id", model_id) != model_id:
+                    raise RuntimeError("Model changed. Reload the dashboard")
                 session = Deployment(mission, policy, mission.seed, directory=jobs.directory, model_id=model_id)
             active_mission, deployment = mission, session
             snapshot = (session or mission).snapshot()
         self._send_json(201, {"mission": snapshot})
 
-    def _step(self, policy, model_id):
+    def _step(self, policy, model_id, payload):
         global deployment
         with mission_lock:
+            with jobs.lock:
+                jobs._require_idle()
+                if jobs.model_id != model_id or payload.get("model_id", model_id) != model_id:
+                    raise RuntimeError("Model changed. Reset the mission")
+            if active_mission and payload.get("steps", active_mission.steps) != active_mission.steps:
+                raise RuntimeError("Mission changed. Reload the dashboard")
             if active_mission is None:
                 status = 404
                 result = {"error": "no_active_mission", "message": "Create a mission with POST /api/mission/reset"}

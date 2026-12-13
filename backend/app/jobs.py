@@ -99,6 +99,11 @@ def restore(data):
                or row["seed"] != config.seed * 100_000 + i
                or type(row["success"]) is not bool for i, row in enumerate(rows)):
             raise ValueError("Incompatible training history")
+        for row in rows:
+            for key in ("rolling_reward", "rolling_success", "average_steps", "energy_used",
+                        "epsilon", "hazards_encountered", "seconds"):
+                if type(row[key]) not in (int, float) or not math.isfinite(row[key]):
+                    raise ValueError("Invalid training metrics")
         agent = make_agent(replace(config, algorithm=name))
         unpack(agent, model)
         if not agent.size() or agent.size() != rows[-1]["states"]:
@@ -113,10 +118,12 @@ def restore(data):
 class TrainingJobs:
     def __init__(self, directory=STORE):
         self.directory = Path(directory)
+        self.instance_id = str(time_ns())
         self.lock = Lock()
         self.cancelled = Event()
         self.models = {}
         self.history = []
+        self.live = []
         self.config = None
         self.active = None
         self.model_id = None
@@ -148,6 +155,7 @@ class TrainingJobs:
         with self.lock:
             self._require_idle()
             self._activate(model_id, *restored)
+            self.job = {"status": "idle"}
 
     def _require_idle(self):
         if self.job["status"] in ("running", "cancelling"):
@@ -164,10 +172,17 @@ class TrainingJobs:
                 raise ValueError("Requested policy is not trained")
             return self.models[name], self.model_id, self.config
 
+    def metrics(self, offset):
+        with self.lock:
+            live = self.job["status"] in ("running", "cancelling")
+            model_id = self.job["id"] if live else self.model_id
+            rows = (self.live if live else self.history)[offset:]
+        return {"model_id": model_id, "history": rows}
+
     def status(self):
         with self.lock:
             agent = self.models.get(self.active)
-            return {"agent": agent.status() if agent else {"trained": False, "algorithm": None},
+            return {"instance_id": self.instance_id, "agent": agent.status() if agent else {"trained": False, "algorithm": None},
                     "available": list(self.models), "model_id": self.model_id,
                     "config": asdict(self.config) if self.config else None, "job": self.job.copy()}
 
@@ -175,6 +190,7 @@ class TrainingJobs:
         with self.lock:
             self._require_idle()
             self.cancelled.clear()
+            self.live = []
             self.job = {"id": str(time_ns()), "status": "running", "completed": 0,
                         "total": config.episodes * len(config.algorithms), "config": asdict(config)}
             self.worker = Thread(target=self._run, args=(config,), daemon=True)
@@ -191,6 +207,7 @@ class TrainingJobs:
 
     def _progress(self, row):
         with self.lock:
+            self.live.append(row)
             self.job["completed"] += 1
             self.job["latest"] = row
 

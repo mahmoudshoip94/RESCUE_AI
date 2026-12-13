@@ -25,7 +25,7 @@ async function capture() {
   try {
     const recorder = new MediaRecorder(stream);
     const chunks = [];
-    recorder.ondataavailable = event => chunks.push(event.data);
+    recorder.ondataavailable = (event) => chunks.push(event.data);
     const recorded = new Promise((resolve, reject) => {
       recorder.onstop = resolve;
       recorder.onerror = reject;
@@ -42,7 +42,7 @@ async function capture() {
     source.start();
     return wav((await ctx.startRendering()).getChannelData(0));
   } finally {
-    stream.getTracks().forEach(track => track.stop());
+    stream.getTracks().forEach((track) => track.stop());
   }
 }
 
@@ -51,20 +51,18 @@ async function executeCommand(command) {
     feedback.textContent = "Command rejected. No action taken.";
     return;
   }
-  if (command === "stop" && agentRunning) await toggleAgentRun();
-  if (command === "reset" || (command === "start" && (!activeMission || activeMission.done))) {
-    if (missionBusy) throw new Error("Wait for the current step to finish.");
-    await resetMission();
+  if (command === "stop") pause();
+  if (command === "reset") await resetMission();
+  if (command === "start") {
+    if (mission?.done) await resetMission();
+    start();
   }
-  if (command === "start" && !agentRunning && !missionBusy) void toggleAgentRun();
-  const state = activeMission?.done ? (activeMission.success ? "Complete" : "Timed out") :
-    (agentRunning ? "Running" : "Stopped");
-  const text = activeMission ?
-    `${state}. ${activeMission.rescued_count} of ${activeMission.victims.length} rescued. ${activeMission.remaining_steps} steps left.` :
-    "No active mission.";
+  const text = mission
+    ? `${$("#state").textContent}. ${mission.rescued_count} of ${mission.victims.length} rescued. ${mission.remaining_steps} steps left.`
+    : "No active mission.";
   feedback.textContent = text;
   const synth = window.speechSynthesis;
-  const voice = synth?.getVoices().find(v => v.localService && v.lang.startsWith("en"));
+  const voice = synth?.getVoices().find((v) => v.localService && v.lang.startsWith("en"));
   if (voice) {
     const reply = new SpeechSynthesisUtterance(text);
     reply.voice = voice;
@@ -72,40 +70,108 @@ async function executeCommand(command) {
     synth.speak(reply);
   } else {
     const reply = await fetch(API_BASE + "/api/voice/status", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ running: agentRunning })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ running }),
     });
-    if (!reply.ok) { feedback.textContent += " No local speech engine available."; return; }
+    if (!reply.ok) {
+      feedback.textContent += " No local speech engine available.";
+      return;
+    }
     const url = URL.createObjectURL(await reply.blob());
     const audio = new Audio(url);
     audio.onended = () => URL.revokeObjectURL(url);
-    try { await audio.play(); } catch { URL.revokeObjectURL(url); feedback.textContent += " Playback blocked."; }
+    try {
+      await audio.play();
+    } catch {
+      URL.revokeObjectURL(url);
+      feedback.textContent += " Playback blocked.";
+    }
   }
 }
 
-for (const button of document.querySelectorAll("#listen, #record")) {
-  button.addEventListener("click", async () => {
-    const buttons = document.querySelectorAll("#listen, #record");
-    buttons.forEach(b => { b.disabled = true; });
-    try {
-      const audio = await capture();
-      if (button.id === "record") {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(audio);
-        link.download = `command-${Date.now()}.wav`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-        feedback.textContent = "WAV downloaded. Sort by speaker, split and command before training.";
-      } else {
-        const response = await fetch(API_BASE + "/api/voice", { method: "POST", body: audio });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message);
-        await executeCommand(result.command);
-      }
-    } catch (error) {
-      feedback.textContent = error.message;
-    } finally {
-      buttons.forEach(b => { b.disabled = false; });
-    }
-  });
+let calibration,
+  recording = false;
+const commands = ["start", "stop", "reset", "status"];
+function voiceControls() {
+  const ready = calibration?.ready;
+  $("#listen").disabled = recording || !ready;
+  for (const el of $$("#record,#split,#word,.close")) el.disabled = recording;
+  $("#calibration").textContent = ready
+    ? "Human model validated locally"
+    : "Calibration required · live commands unavailable";
+  const counts = calibration?.counts;
+  $("#calibrate").disabled =
+    recording ||
+    !counts ||
+    Object.values(counts.train).some((n) => n < 3) ||
+    Object.values(counts.test).some((n) => n < 1);
+  if (!counts) return;
+  $("#counts").innerHTML = table(
+    [...commands, "unknown"].map((w) => ({ word: title(w), train: counts.train[w], test: counts.test[w] })),
+    [
+      ["Word", "word"],
+      ["Training", "train"],
+      ["Test", "test"],
+    ],
+  );
+  const report = calibration.report;
+  $("#report").textContent = report
+    ? `${report.correct} of ${report.total} test clips correct. ` +
+      report.rows
+        .filter((r) => r.command !== (r.label === "unknown" ? null : r.label))
+        .map((r) => r.label + " → " + (r.command || "rejected"))
+        .join(", ")
+    : "All test commands must match and unknown speech must be rejected.";
 }
+$("#split").onchange = () =>
+  options($("#word"), $("#split").value === "train" ? commands : [...commands, "unknown"]);
+$("#split").onchange();
+$("#mic").onclick = () =>
+  attempt(async () => {
+    calibration = await api("voice");
+    feedback.textContent = "";
+    voiceControls();
+    $("#voice").showModal();
+  });
+$("#voice").oncancel = (e) => {
+  if (recording) e.preventDefault();
+};
+for (const id of ["listen", "record", "calibrate"])
+  $("#" + id).onclick = async () => {
+    recording = true;
+    voiceControls();
+    try {
+      if (id === "calibrate") {
+        feedback.textContent = "Training and testing locally…";
+        calibration = await api("voice/calibrate", { human: true });
+        feedback.textContent = calibration.ready
+          ? "Validation passed."
+          : "Validation failed. Live commands disabled.";
+      } else {
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)
+          throw Error("Microphone unavailable. Use localhost or HTTPS and allow microphone access.");
+        feedback.textContent = "Waiting for microphone…";
+        const audio = await capture();
+        if (id === "record") {
+          calibration = await api(
+            "voice/record?split=" + $("#split").value + "&word=" + $("#word").value,
+            audio,
+          );
+          feedback.textContent = "Sample saved.";
+        } else await executeCommand((await api("voice", audio)).command);
+      }
+    } catch (e) {
+      calibration = null;
+      feedback.textContent =
+        e.name === "NotAllowedError"
+          ? "Microphone permission denied. Allow access in browser settings."
+          : e.message;
+      try {
+        calibration = await api("voice");
+      } catch {}
+    } finally {
+      recording = false;
+      voiceControls();
+    }
+  };
