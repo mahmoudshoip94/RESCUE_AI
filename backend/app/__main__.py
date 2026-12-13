@@ -69,7 +69,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/scenarios":
             self._send_json(200, {
                 "scenarios": [
-                    {"id": index, "name": scenario.name, "dimensions": [5, 5], "victims": len(scenario.victims), "energy": scenario.energy, "step_limit": scenario.limit}
+                    {"id": index, "name": scenario.name, "dimensions": [scenario.rows, scenario.columns],
+                     "victims": scenario.victim_count, "step_limit": scenario.limit}
                     for index, scenario in enumerate(SCENARIOS)
                 ]
             })
@@ -110,22 +111,14 @@ class Handler(BaseHTTPRequestHandler):
             if scenario_id is None:
                 self._send_json(400, {"error": "invalid_request", "message": "scenario must be a known scenario name or ID"})
                 return
-            active_mission = RescueEnvironment(scenario_id, seed=seed)
+            try:
+                active_mission = RescueEnvironment(
+                    scenario_id, seed=seed, map_type=payload.get("map_type", "fixed")
+                )
+            except ValueError as exc:
+                self._send_json(400, {"error": "invalid_request", "message": str(exc)})
+                return
             self._send_json(201, {"mission": active_mission.snapshot()})
-        elif path == "/api/mission/step":
-            if active_mission is None:
-                self._send_json(404, {"error": "no_active_mission", "message": "Create a mission with POST /api/mission/reset"})
-            elif "action" not in payload:
-                self._send_json(400, {"error": "invalid_request", "message": f"action is required; choose from {', '.join(ACTIONS)}"})
-            else:
-                try:
-                    result = active_mission.step(payload["action"])
-                except RuntimeError as exc:
-                    self._send_json(409, {"error": "mission_finished", "message": str(exc)})
-                except ValueError as exc:
-                    self._send_json(400, {"error": "invalid_action", "message": str(exc)})
-                else:
-                    self._send_json(200, result)
         elif path == "/api/agent/train":
             episodes = payload.get("episodes", 4000)
             seed = payload.get("seed", 11)

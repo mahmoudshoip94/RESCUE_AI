@@ -28,7 +28,7 @@
         </nav>
         <div class="sidebar-bottom">
           <div class="sidebar-note"><span class="note-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 20 7v5c0 4.3-2.8 7.4-8 9-5.2-1.6-8-4.7-8-9V7l8-3.5Z"/><path d="m9 12 2 2 4-4"/></svg></span><div><strong>Core simulation online</strong><p>Run missions and train the tabular Q-Learning agent locally.</p></div></div>
-          <div class="sidebar-footer"><span class="footer-dot"></span> LOCAL INSTANCE <span class="footer-version">v0.1</span></div>
+          <div class="sidebar-footer"><span class="footer-dot"></span> LOCAL INSTANCE <span class="footer-version">v3</span></div>
         </div>
       </aside>
 
@@ -46,7 +46,7 @@
           <section class="workbench-grid" id="mission-control" aria-label="Mission control">
             <article class="panel mission-panel">
               <div class="panel-heading"><div><p class="eyebrow">LIVE SIMULATION</p><h2>Mission control</h2></div><span class="state-pill pending-pill" id="mission-badge">NO MISSION</span></div>
-              <p class="panel-description">Choose one of the backend’s fixed scenarios, then control the active mission manually or with the trained agent.</p>
+              <p class="panel-description">Choose a difficulty and start a mission. Train the agent to run it autonomously.</p>
               <div class="mission-setup">
                 <label class="field-label" for="scenario-select">Disaster scenario</label>
                 <select class="form-control" id="scenario-select" disabled><option value="">Loading scenarios…</option></select>
@@ -57,10 +57,9 @@
               <div class="mission-empty" id="mission-empty">Select a scenario and start a mission to see the map and controls.</div>
               <div id="mission-live" hidden>
                 <div class="mission-summary"><div class="map-wrap"><div class="map-caption"><strong id="map-scenario">—</strong><span id="map-dimensions">5 × 5</span></div><div class="mission-map" id="mission-map" role="grid" aria-label="Mission map"></div><div class="map-legend"><span><i class="legend-robot"></i>Responder</span><span><i class="legend-victim"></i>Victim</span><span><i class="legend-hazard"></i>Hazard</span><span><i class="legend-wall"></i>Obstacle</span></div></div>
-                  <div class="mission-side"><div class="metric-stack"><div class="mission-metric"><span>Victims rescued</span><strong id="mission-victims">0 / 2</strong></div><div class="mission-metric"><span>Energy remaining</span><strong id="mission-energy">—</strong></div><div class="mission-metric"><span>Steps remaining</span><strong id="mission-steps">—</strong></div><div class="mission-metric"><span>Total reward</span><strong id="mission-reward">0</strong></div></div><p class="mission-event" id="mission-event" aria-live="polite">Mission ready.</p></div>
+                  <div class="mission-side"><div class="metric-stack"><div class="mission-metric"><span>Victims rescued</span><strong id="mission-victims">—</strong></div><div class="mission-metric"><span>Energy used</span><strong id="mission-energy">—</strong></div><div class="mission-metric"><span>Steps remaining</span><strong id="mission-steps">—</strong></div><div class="mission-metric"><span>Total reward</span><strong id="mission-reward">0</strong></div></div><p class="mission-event" id="mission-event" aria-live="polite">Mission ready.</p></div>
                 </div>
                 <div class="mission-actions">
-                  <div class="manual-control"><div class="control-heading"><strong>Manual control</strong><span>One action per step</span></div><div class="direction-pad"><button type="button" data-mission-action="UP" aria-label="Move up">↑</button><button type="button" data-mission-action="LEFT" aria-label="Move left">←</button><button type="button" data-mission-action="DOWN" aria-label="Move down">↓</button><button type="button" data-mission-action="RIGHT" aria-label="Move right">→</button></div><div class="utility-actions"><button class="button button-secondary" type="button" data-mission-action="RESCUE">Rescue</button><button class="button button-secondary" type="button" data-mission-action="WAIT">Wait</button></div></div>
                   <div class="agent-control"><div class="control-heading"><strong>Agent control</strong><span id="agent-ready-label">Train the agent first</span></div><p>Uses the currently trained Q-Learning policy on this same mission.</p><div class="agent-buttons"><button class="button button-secondary" id="agent-step" type="button" disabled>Agent step</button><button class="button button-primary" id="agent-run" type="button" disabled>Run agent</button></div></div>
                 </div>
               </div>
@@ -68,7 +67,7 @@
           </section>
 
           <section class="learning-grid" id="training" aria-label="Training and evaluation">
-            <article class="panel learning-panel"><div class="panel-heading"><div><p class="eyebrow">TABULAR REINFORCEMENT LEARNING</p><h2>Train agent</h2></div><span class="count-tag">Q</span></div><p class="panel-description">Train Q-Learning on the three fixed training scenarios. Training replaces the current in-memory policy.</p>
+            <article class="panel learning-panel"><div class="panel-heading"><div><p class="eyebrow">TABULAR REINFORCEMENT LEARNING</p><h2>Train agent</h2></div><span class="count-tag">Q</span></div><p class="panel-description">Train Q-Learning on the four fixed training scenarios. Training replaces the current in-memory policy.</p>
               <form id="training-form" class="form-grid"><label class="field-group"><span>Training episodes</span><input class="form-control" id="training-episodes" type="number" min="1" max="20000" step="1" value="4000" required></label><label class="field-group"><span>Random seed</span><input class="form-control" id="training-seed" type="number" step="1" value="11" required></label><button class="button button-primary form-submit" id="train-button" type="submit">Train Q-Learning</button></form>
               <p class="inline-error" id="training-error" role="alert" hidden></p><div class="agent-status-card"><span class="status-indicator pending" id="agent-indicator"></span><div><strong id="agent-status-title">Checking agent status…</strong><p id="agent-status-detail">The policy is stored in backend memory.</p></div></div>
             </article>
@@ -89,7 +88,7 @@
             <article class="panel capabilities-panel"><div class="panel-heading"><div><p class="eyebrow">CURRENT BASELINE</p><h2>Available services</h2></div><span class="count-tag">03</span></div><p class="panel-description">Only capabilities backed by the current application are shown here.</p>
               <div class="capability-list">
                 <div class="capability-row"><span class="capability-symbol api-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7 3 12l4 5M17 7l4 5-4 5M14 4l-4 16"/></svg></span><div class="capability-copy"><strong>Backend health API</strong><small>GET /api/health</small></div><span class="capability-badge" id="api-badge"><span class="status-indicator pending"></span><span>Checking</span></span></div>
-                <div class="capability-row"><span class="capability-symbol grid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></span><div class="capability-copy"><strong>Rescue simulation</strong><small>Fixed maps · manual and agent control</small></div><span class="capability-badge"><span class="status-indicator online"></span><span>Available</span></span></div>
+                <div class="capability-row"><span class="capability-symbol grid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></span><div class="capability-copy"><strong>Rescue simulation</strong><small>Autonomous agent control</small></div><span class="capability-badge"><span class="status-indicator online"></span><span>Available</span></span></div>
                 <div class="capability-row"><span class="capability-symbol grid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-6"/></svg></span><div class="capability-copy"><strong>Tabular Q-Learning</strong><small>Train and evaluate on fixed scenarios</small></div><span class="capability-badge"><span class="status-indicator online"></span><span>Available</span></span></div>
                 <div class="capability-row muted-capability"><span class="capability-symbol voice-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg></span><div class="capability-copy"><strong>Voice commands</strong><small>Not available in this baseline</small></div><span class="not-connected">NOT AVAILABLE</span></div>
               </div><div class="capability-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Voice interaction is not implemented by the backend.</span></div>

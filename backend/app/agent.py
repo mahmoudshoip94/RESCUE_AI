@@ -4,7 +4,7 @@ import math
 import random
 from collections import defaultdict
 
-from .environment import ACTIONS, RescueEnvironment, SCENARIOS, potential
+from .environment import ACTIONS, RescueEnvironment, SCENARIOS
 
 
 ACTION_COUNT = 6
@@ -60,7 +60,7 @@ class QLearningAgent:
             "algorithm": "Q-Learning",
             "trained": self.trained_episodes > 0,
             "training_episodes": self.trained_episodes,
-            "training_scenarios": [scenario.name for scenario in SCENARIOS[:-1]],
+            "training_scenarios": [scenario.name for scenario in SCENARIOS],
             "states_learned": len(self.q_values),
             "last_training_success_rate": self.training_success_rate,
             "persistence": "in memory; cleared when the backend restarts",
@@ -68,7 +68,7 @@ class QLearningAgent:
 
 
 def train_agent(episodes=4000, seed=11):
-    """Train on the three fixed training scenarios; hold out the changed map."""
+    """Train on the four fixed V3 difficulty layouts."""
     if not isinstance(episodes, int) or isinstance(episodes, bool) or episodes < 1:
         raise ValueError("episodes must be a positive integer")
     if not isinstance(seed, int) or isinstance(seed, bool):
@@ -78,19 +78,16 @@ def train_agent(episodes=4000, seed=11):
     recent_success = []
 
     for episode in range(episodes):
-        scenario_id = scenario_rng.randrange(len(SCENARIOS) - 1)
+        scenario_id = scenario_rng.randrange(len(SCENARIOS))
         env = RescueEnvironment(scenario_id, seed=seed * 100_000 + episode)
         epsilon = max(0.05, 1.0 - 0.95 * episode / max(1, int(episodes * 0.75)))
         while not env.done:
             state = env.state()
             action = agent.select_action(state, env.allowed_actions(), epsilon)
-            transition = env.step(ACTIONS[action])
-            done = transition["terminated"] or transition["truncated"]
-            next_state = env.state()
-            reward = transition["reward"] + (0.0 if done else agent.gamma * potential(next_state)) - potential(state)
-            next_actions = [] if done else env.allowed_actions()
-            agent.update(state, action, reward, next_state, done, next_actions)
-        recent_success.append(env.snapshot()["success"])
+            reward = env.advance(ACTIONS[action])
+            next_actions = [] if env.done else env.allowed_actions()
+            agent.update(state, action, reward, env.state(), env.done, next_actions)
+        recent_success.append(env.terminated)
         if len(recent_success) > 200:
             recent_success.pop(0)
 
@@ -128,12 +125,12 @@ def evaluate_agent(agent, episodes=100, seed=9000, scenario_ids=None):
                 values = agent.q_values.get(tuple(state), _empty_values())
                 best_value = max(values[action] for action in allowed)
                 best_actions = [action for action in allowed if abs(values[action] - best_value) < 1e-10]
-                env.step(ACTIONS[rng.choice(best_actions)])
-            mission = env.snapshot()
+                env.advance(ACTIONS[rng.choice(best_actions)])
+            mission = env.metrics()
             successes += int(mission["success"])
             rewards.append(mission["total_reward"])
             steps.append(mission["steps"])
-            energy_used.append(mission["max_energy"] - mission["energy"])
+            energy_used.append(mission["energy_used"])
             hazards.append(mission["hazards_encountered"])
             victims_rescued.append(mission["rescued_count"])
         results.append({

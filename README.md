@@ -1,8 +1,8 @@
-# RESCUE_AI — Baseline Version 2
+# RESCUE_AI — V3 Phase 1
 
-Guide one responder through a stochastic 5×5 grid and rescue both victims before energy or time runs out. You can play manually, train a tabular Q-learning agent and watch it act, or evaluate its policy across four fixed maps.
+Train one autonomous responder to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 
-[Official baseline and academic requirements matrix](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
+[Phase 1 engine, verification and limitations](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
 
 ## Run locally
 
@@ -20,9 +20,9 @@ python -m http.server 3000 --bind 127.0.0.1 --directory frontend
 
 Open http://127.0.0.1:3000 after both servers start. Use this exact origin for browser access to the API. Check http://127.0.0.1:8000/api/health for status `ok`. Stop each process with Ctrl+C.
 
-1. In **Mission control**, choose a map and start a mission. Move to a victim and press **Rescue**. Reset to start over.
-2. In **Train agent**, train with the defaults. Use **Agent step** or **Run agent** on an active mission. Pause to take manual control.
-3. In **Evaluate agent**, evaluate all maps with the defaults to reproduce the baseline comparison. The table shows success and average outcomes.
+1. In **Mission control**, choose a map and start a mission. The dashboard starts fixed maps. Reset to start over.
+2. In **Train agent**, train with the defaults. Use **Agent step** or **Run agent** on an active mission. The policy chooses every action, including rescue.
+3. In **Evaluate agent**, evaluate all maps with the defaults to compare the four fixed difficulties. The table shows success and average outcomes.
 
 ### Cloud
 
@@ -32,15 +32,15 @@ Port 8000 is reserved in the onboarding environment. Use the saved cloud startup
 
 - `frontend/index.html`, `style.css` and `script.js` provide the dashboard, grid, controls, health check and evaluation table. JavaScript calls the separate JSON API.
 - `backend/app/__main__.py` runs the HTTP service and owns one shared mission and agent in memory.
-- `backend/app/environment.py` defines the scenarios, transitions, rewards and shaping potential. `backend/app/agent.py` implements learning and evaluation.
-- `backend/tests/test_core.py` covers environment and learning behavior. `backend/requirements.txt` has no package entries. `run.bat` launches both local services on Windows.
+- `backend/app/environment.py` handles transitions, rewards, state and observations. `backend/app/maps.py` defines difficulties and validates layouts. `backend/app/agent.py` implements learning and evaluation.
+- `backend/tests/` covers environment and learning behavior. `backend/requirements.txt` has no package entries. `run.bat` launches both local services on Windows.
 - `docs/` contains the baseline reference and historical project material.
 
 ## Learning model and limitations
 
-The state tracks scenario, row, column, rescued victims, energy and remaining steps. Actions are up, down, left, right, rescue and wait. Movement can slip. Each action costs time and energy. Blocked moves, hazards, invalid rescues and failure incur penalties. Rescues and mission completion earn bonuses. Success ends the episode, as does energy exhaustion. Reaching the step limit otherwise truncates it.
+The hashable state includes layout information, position, rescue status, remaining steps and dynamic change phase. The API supports fixed, random and dynamic missions. The existing Q-learning trainer and evaluator use fixed maps only. No pathfinding guides the policy, and the learned table does not transfer automatically to unseen layouts.
 
-Training uses epsilon-greedy Q-learning with distance-based potential shaping on Easy, Medium and Hard. Evaluation uses a frozen greedy policy and unshaped rewards. Changed is held out. The default audit run had zero successes on Hard and Changed. Training replaces the policy and blocks other API work. Restarting clears the mission and model.
+Training replaces the policy and blocks other API work. Restarting clears the mission and model. The baseline-v2 tag preserves the original implementation and tests.
 
 ## Tests
 
@@ -54,4 +54,4 @@ The suite covers Python logic. For a browser smoke test, follow the three steps 
 
 ## Historical scope
 
-The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality. V2 has no SARSA, Expected SARSA, ensemble, algorithm selector, learning curves, voice controls, multi-agent coordination, online adaptation during play, automatic difficulty adjustment or hierarchical RL.
+The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality. V3 Phase 1 has no SARSA, Expected SARSA, ensemble, algorithm selector, learning curves, voice controls, multi-agent coordination, online adaptation during play, automatic difficulty adjustment or hierarchical RL.

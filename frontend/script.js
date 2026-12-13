@@ -19,7 +19,6 @@ const evaluationScenario = document.querySelector("#evaluation-scenario");
 const missionError = document.querySelector("#mission-error");
 const trainingError = document.querySelector("#training-error");
 const evaluationError = document.querySelector("#evaluation-error");
-const manualButtons = [...document.querySelectorAll("[data-mission-action]")];
 
 let scenarios = [];
 let activeMission = null;
@@ -129,7 +128,6 @@ function syncMissionControls() {
   scenarioSelect.disabled = missionBusy || scenarios.length === 0;
   document.querySelector("#start-mission").disabled = missionBusy || scenarios.length === 0;
   document.querySelector("#reset-mission").disabled = missionBusy || !hasMission;
-  for (const button of manualButtons) button.disabled = missionBusy || !missionOpen || agentRunning;
   document.querySelector("#agent-step").disabled = missionBusy || !missionOpen || !isAgentTrained || agentRunning;
   const runButton = document.querySelector("#agent-run");
   runButton.textContent = agentRunning ? "Pause agent" : "Run agent";
@@ -143,7 +141,7 @@ function updateScenarioInfo() {
     document.querySelector("#scenario-info").textContent = scenarios.length ? "Select a scenario to review its mission limits." : "Scenario information is unavailable.";
     return;
   }
-  document.querySelector("#scenario-info").textContent = `${scenario.dimensions[0]} × ${scenario.dimensions[1]} map · ${scenario.victims} victims · ${scenario.energy} energy · ${scenario.step_limit} step limit`;
+  document.querySelector("#scenario-info").textContent = `${scenario.dimensions[0]} × ${scenario.dimensions[1]} map · ${scenario.victims} victim${scenario.victims === 1 ? "" : "s"} · ${scenario.step_limit} step limit`;
 }
 
 async function loadScenarios() {
@@ -194,7 +192,7 @@ function renderMission(mission) {
   document.querySelector("#map-scenario").textContent = mission.scenario;
   document.querySelector("#map-dimensions").textContent = `${mission.dimensions[0]} × ${mission.dimensions[1]}`;
   document.querySelector("#mission-victims").textContent = `${mission.rescued_count} / ${mission.victims.length}`;
-  document.querySelector("#mission-energy").textContent = `${mission.energy} / ${mission.max_energy}`;
+  document.querySelector("#mission-energy").textContent = `${mission.energy_used} EU`;
   document.querySelector("#mission-steps").textContent = `${mission.remaining_steps} / ${mission.step_limit}`;
   document.querySelector("#mission-reward").textContent = Number(mission.total_reward).toFixed(0);
   document.querySelector("#mission-event").textContent = mission.last_event;
@@ -208,6 +206,11 @@ function renderMission(mission) {
 function renderMap(mission) {
   const map = document.querySelector("#mission-map");
   map.replaceChildren();
+  const [rows, columns] = mission.dimensions;
+  map.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+  map.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  map.style.aspectRatio = `${columns} / ${rows}`;
+  map.classList.toggle("compact", columns > 8);
   map.setAttribute("aria-label", `${mission.scenario} rescue map, ${mission.dimensions[0]} by ${mission.dimensions[1]}`);
   const walls = new Set(mission.walls.map((point) => point.join(",")));
   const hazards = new Set(mission.hazards.map((point) => point.join(",")));
@@ -227,10 +230,10 @@ function renderMap(mission) {
       if (key === baseKey) { cell.classList.add("base"); contents.push("base"); }
       const tokens = document.createElement("span");
       tokens.className = "map-tokens";
-      if (key === baseKey) tokens.append(makeToken("B", "base-token"));
+      if (key === baseKey && key !== robotKey) tokens.append(makeToken("B", "base-token"));
       for (const [index, victim] of victims.entries()) {
         if (victim.key === key) {
-          tokens.append(makeToken(`V${index + 1}`, victim.rescued ? "victim rescued" : "victim"));
+          if (key !== robotKey) tokens.append(makeToken(`V${index + 1}`, victim.rescued ? "victim rescued" : "victim"));
           contents.push(victim.rescued ? `victim ${index + 1} rescued` : `victim ${index + 1}`);
         }
       }
@@ -452,9 +455,6 @@ function updateNavigation() {
 scenarioSelect.addEventListener("change", updateScenarioInfo);
 document.querySelector("#start-mission").addEventListener("click", resetMission);
 document.querySelector("#reset-mission").addEventListener("click", resetMission);
-for (const button of manualButtons) {
-  button.addEventListener("click", () => performMissionStep("/api/mission/step", { action: button.dataset.missionAction }));
-}
 document.querySelector("#agent-step").addEventListener("click", () => performMissionStep("/api/mission/agent-step", {}));
 document.querySelector("#agent-run").addEventListener("click", toggleAgentRun);
 document.querySelector("#training-form").addEventListener("submit", handleTraining);

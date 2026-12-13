@@ -12,3 +12,7 @@
 @media(max-width:900px){.learning-grid{grid-template-columns:1fr}.mission-summary{grid-template-columns:minmax(0,1fr) 190px}}
 @media(max-width:700px){.nav-list{overflow-x:auto;padding-bottom:2px}.nav-item{flex:0 0 auto}.workbench-grid,.learning-grid{gap:12px;margin-bottom:12px}.mission-setup{grid-template-columns:1fr;gap:7px}.scenario-info,.setup-actions{grid-column:auto}.mission-summary{grid-template-columns:1fr}.mission-map{width:min(100%,280px)}.mission-side{display:grid;grid-template-columns:1fr 1fr}.mission-actions{grid-template-columns:1fr}.agent-control{min-height:130px}.results-table th,.results-table td{padding-right:8px;padding-left:8px}}
 @media(max-width:390px){.mission-side{grid-template-columns:1fr}.setup-actions{flex-wrap:wrap}.setup-actions .button{flex:1}.results-table{min-width:650px}}
+
+.mission-map.compact{gap:1px}
+.mission-map.compact .map-token{width:13px;height:13px;font-size:7px}
+.mission-actions .agent-control{grid-column:1/-1}
