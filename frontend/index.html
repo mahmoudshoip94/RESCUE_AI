@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="style.css" />
     <script src="script.js" defer></script>
+    <script src="voice.js" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -50,29 +51,56 @@
               <div class="mission-setup">
                 <label class="field-label" for="scenario-select">Disaster scenario</label>
                 <select class="form-control" id="scenario-select" disabled><option value="">Loading scenarios…</option></select>
+                <label class="field-label" for="mission-map-type">Map type</label>
+                <select class="form-control" id="mission-map-type"><option>fixed</option><option>random</option><option>dynamic</option></select>
+                <label class="field-label" for="policy">Trained policy</label>
+                <select class="form-control" id="policy"><option value="">Train a policy first</option></select>
                 <div class="scenario-info" id="scenario-info" aria-live="polite">Loading scenario information from the backend.</div>
                 <div class="setup-actions"><button class="button button-primary" id="start-mission" type="button" disabled>Start mission</button><button class="button button-secondary" id="reset-mission" type="button" disabled>Reset mission</button></div>
               </div>
+              <div class="setup-actions">
+                <button type="button" class="button button-secondary" id="listen">Speak command</button>
+                <button type="button" class="button button-secondary" id="record">Save WAV sample</button>
+              </div>
+              <p id="voice-feedback" class="scenario-info" role="status">Local voice · Start, stop, reset or status</p>
               <p class="inline-error" id="mission-error" role="alert" hidden></p>
               <div class="mission-empty" id="mission-empty">Select a scenario and start a mission to see the map and controls.</div>
               <div id="mission-live" hidden>
                 <div class="mission-summary"><div class="map-wrap"><div class="map-caption"><strong id="map-scenario">—</strong><span id="map-dimensions">5 × 5</span></div><div class="mission-map" id="mission-map" role="grid" aria-label="Mission map"></div><div class="map-legend"><span><i class="legend-robot"></i>Responder</span><span><i class="legend-victim"></i>Victim</span><span><i class="legend-hazard"></i>Hazard</span><span><i class="legend-wall"></i>Obstacle</span></div></div>
                   <div class="mission-side"><div class="metric-stack"><div class="mission-metric"><span>Victims rescued</span><strong id="mission-victims">—</strong></div><div class="mission-metric"><span>Energy used</span><strong id="mission-energy">—</strong></div><div class="mission-metric"><span>Steps remaining</span><strong id="mission-steps">—</strong></div><div class="mission-metric"><span>Total reward</span><strong id="mission-reward">0</strong></div></div><p class="mission-event" id="mission-event" aria-live="polite">Mission ready.</p></div>
                 </div>
+                <p id="team-status" class="scenario-info"></p>
                 <div class="mission-actions">
-                  <div class="agent-control"><div class="control-heading"><strong>Agent control</strong><span id="agent-ready-label">Train the agent first</span></div><p>Uses the currently trained Q-Learning policy on this same mission.</p><div class="agent-buttons"><button class="button button-secondary" id="agent-step" type="button" disabled>Agent step</button><button class="button button-primary" id="agent-run" type="button" disabled>Run agent</button></div></div>
+                  <div class="agent-control"><div class="control-heading"><strong>Agent control</strong><span id="agent-ready-label">Train the agent first</span></div><p>Reset the mission after switching policies. Dynamic missions adapt after changes.</p><div class="agent-buttons"><button class="button button-secondary" id="agent-step" type="button" disabled>Agent step</button><button class="button button-primary" id="agent-run" type="button" disabled>Run agent</button></div></div>
                 </div>
               </div>
             </article>
           </section>
 
           <section class="learning-grid" id="training" aria-label="Training and evaluation">
-            <article class="panel learning-panel"><div class="panel-heading"><div><p class="eyebrow">TABULAR REINFORCEMENT LEARNING</p><h2>Train agent</h2></div><span class="count-tag">Q</span></div><p class="panel-description">Train Q-Learning on the four fixed training scenarios. Completed training saves a new local model.</p>
-              <form id="training-form" class="form-grid"><label class="field-group"><span>Training episodes</span><input class="form-control" id="training-episodes" type="number" min="1" max="20000" step="1" value="4000" required></label><label class="field-group"><span>Random seed</span><input class="form-control" id="training-seed" type="number" step="1" value="11" required></label><button class="button button-primary form-submit" id="train-button" type="submit">Train Q-Learning</button></form>
+            <article class="panel learning-panel"><div class="panel-heading"><div><p class="eyebrow">TABULAR REINFORCEMENT LEARNING</p><h2>Train agent</h2></div><span class="count-tag">Q</span></div><p class="panel-description">Choose a starting difficulty for automatic adaptation or train on a balanced mix. Completed models are saved locally.</p>
+              <form id="training-form" class="form-grid"><label class="field-group"><span>Algorithm</span><select class="form-control" id="algorithm">
+                <option>Q-Learning</option><option>SARSA</option><option>Expected SARSA</option>
+                <option value="all">All three + ensemble</option><option>Transfer Q</option><option>Hierarchical</option><option>Cooperative</option></select></label>
+                <label class="field-group"><span>Initial difficulty</span><select class="form-control" id="difficulty">
+                <option value="all">Balanced mix</option><option>Easy</option><option>Medium</option><option>Hard</option><option>Expert</option></select></label>
+                <label class="field-group"><span>Training map</span><select class="form-control" id="training-map"><option>fixed</option><option>random</option><option>dynamic</option></select></label>
+                <label class="field-group"><span>Learning rate</span><input class="form-control" id="alpha" type="number" min="0" max="1" step="any" value=".25" required></label>
+                <label class="field-group"><span>Discount factor</span><input class="form-control" id="gamma" type="number" min="0" max="1" step="any" value=".96" required></label>
+                <label class="field-group"><span>Initial epsilon</span><input class="form-control" id="epsilon" type="number" min="0" max="1" step="any" value="1" required></label>
+                <label class="field-group"><span>Epsilon decay</span><input class="form-control" id="decay" type="number" min="0" max="1" step="any" value=".999" required></label>
+                <label class="field-group"><span>Minimum epsilon</span><input class="form-control" id="minimum" type="number" min="0" max="1" step="any" value=".05" required></label>
+<label class="field-group"><span>Training episodes</span><input class="form-control" id="training-episodes" type="number" min="1" max="20000" step="1" value="4000" required></label><label class="field-group"><span>Random seed</span><input class="form-control" id="training-seed" type="number" step="1" value="11" required></label><button class="button button-primary form-submit" id="train-button" type="submit">Train policy</button><button id="cancel-training" class="button button-secondary" type="button" disabled>Cancel training</button></form>
+              <label class="field-group"><span>Training success · rolling 100</span><select class="form-control" id="curve-series" disabled><option>No saved history</option></select></label>
+              <svg id="curve" viewBox="0 0 350 105" role="img" aria-label="Rolling training success" hidden>
+                <path d="M34 8H345 M34 50H345 M34 92H345" stroke="#dce6e6"/>
+                <g font-size="10" fill="#547075"><text y="12">100%</text><text y="54">50%</text><text y="96">0%</text></g>
+                <polyline stroke="#168d7d" fill="none" stroke-width="2"/>
+              </svg><p class="scenario-info" id="curve-summary"></p>
               <p class="inline-error" id="training-error" role="alert" hidden></p><div class="agent-status-card"><span class="status-indicator pending" id="agent-indicator"></span><div><strong id="agent-status-title">Checking agent status…</strong><p id="agent-status-detail">Completed models are saved locally.</p></div></div>
             </article>
-            <article class="panel learning-panel"><div class="panel-heading"><div><p class="eyebrow">FROZEN POLICY</p><h2>Evaluate agent</h2></div><span class="live-label">SEEDED EPISODES</span></div><p class="panel-description">Evaluation does not update the trained Q-table. Leave scenario set to all for a four-map summary.</p>
-              <form id="evaluation-form" class="form-grid"><label class="field-group"><span>Episodes per scenario</span><input class="form-control" id="evaluation-episodes" type="number" min="1" max="1000" step="1" value="100" required></label><label class="field-group"><span>Random seed</span><input class="form-control" id="evaluation-seed" type="number" step="1" value="9000" required></label><label class="field-group full-field"><span>Scenario</span><select class="form-control" id="evaluation-scenario" disabled><option value="">All scenarios</option></select></label><button class="button button-primary form-submit" id="evaluate-button" type="submit" disabled>Evaluate policy</button></form>
+            <article class="panel learning-panel"><div class="panel-heading"><div><p class="eyebrow">FROZEN POLICY</p><h2>Evaluate agent</h2></div><span class="live-label">SEEDED EPISODES</span></div><p class="panel-description">Evaluation does not update the trained Q-table. Uses the trained policy selected in Mission control.</p>
+              <form id="evaluation-form" class="form-grid"><label class="field-group"><span>Evaluation map</span><select class="form-control" id="evaluation-map"><option>fixed</option><option>random</option><option>dynamic</option></select></label><label class="field-group"><span>Episodes per scenario</span><input class="form-control" id="evaluation-episodes" type="number" min="1" max="1000" step="1" value="100" required></label><label class="field-group"><span>Random seed</span><input class="form-control" id="evaluation-seed" type="number" step="1" value="9000" required></label><label class="field-group full-field"><span>Scenario</span><select class="form-control" id="evaluation-scenario" disabled><option value="">All scenarios</option></select></label><button class="button button-primary form-submit" id="evaluate-button" type="submit" disabled>Evaluate policy</button></form>
               <p class="inline-error" id="evaluation-error" role="alert" hidden></p>
             </article>
           </section>
@@ -89,9 +117,9 @@
               <div class="capability-list">
                 <div class="capability-row"><span class="capability-symbol api-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7 3 12l4 5M17 7l4 5-4 5M14 4l-4 16"/></svg></span><div class="capability-copy"><strong>Backend health API</strong><small>GET /api/health</small></div><span class="capability-badge" id="api-badge"><span class="status-indicator pending"></span><span>Checking</span></span></div>
                 <div class="capability-row"><span class="capability-symbol grid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></span><div class="capability-copy"><strong>Rescue simulation</strong><small>Autonomous agent control</small></div><span class="capability-badge"><span class="status-indicator online"></span><span>Available</span></span></div>
-                <div class="capability-row"><span class="capability-symbol grid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-6"/></svg></span><div class="capability-copy"><strong>Tabular Q-Learning</strong><small>Train and evaluate on fixed scenarios</small></div><span class="capability-badge"><span class="status-indicator online"></span><span>Available</span></span></div>
-                <div class="capability-row muted-capability"><span class="capability-symbol voice-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg></span><div class="capability-copy"><strong>Voice commands</strong><small>Not available in this baseline</small></div><span class="not-connected">NOT AVAILABLE</span></div>
-              </div><div class="capability-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Voice interaction is not implemented by the backend.</span></div>
+                <div class="capability-row"><span class="capability-symbol grid-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-6"/></svg></span><div class="capability-copy"><strong>Tabular Q-Learning</strong><small>Train, compare and deploy policies</small></div><span class="capability-badge"><span class="status-indicator online"></span><span>Available</span></span></div>
+                <div class="capability-row muted-capability"><span class="capability-symbol voice-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg></span><div class="capability-copy"><strong>Voice commands</strong><small>Start, stop, reset or status</small></div><span class="not-connected">LOCAL WAV</span></div>
+              </div><div class="capability-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Train a local voice model before using the microphone. Recordings stay on this computer.</span></div>
             </article>
           </section>
           <footer class="page-footer"><span>RESCUE AI <span class="footer-separator">/</span> LOCAL DEVELOPMENT</span><span>Backend status is read from the live API.</span></footer>

@@ -12,25 +12,63 @@ from tempfile import NamedTemporaryFile
 from threading import Event, Lock, Thread
 from time import time_ns
 
-from .agent import Ensemble, LEARNERS, STATE_VERSION
+from .agent import Ensemble, STATE_VERSION
+from .rescue import RescuePolicy
 from .environment import ACTIONS, SCENARIOS
-from .training import Cancelled, Config, train
+from .training import Cancelled, Config, make_agent, train
 
 STORE = Path(__file__).resolve().parents[2] / "models" / "phase2"
 FORMAT = {"schema": 1, "environment": "v3-phase1", "state": STATE_VERSION,
           "actions": list(ACTIONS), "difficulties": [asdict(s) for s in SCENARIOS]}
 
 
+def tables(agent):
+    return agent.tables if isinstance(agent, RescuePolicy) else [agent]
+
+
+def pack(agent):
+    if agent.representation == STATE_VERSION:
+        return {"algorithm": agent.name, "completed": agent.trained_episodes,
+                "table": list(agent.q_values.items())}
+    return {"algorithm": agent.name, "state": agent.representation,
+            "completed": agent.trained_episodes,
+            "tables": [list(t.q_values.items()) for t in tables(agent)]}
+
+
+def unpack(agent, model):
+    if "table" in model:  # Phase 2 stored a single local-v1 table
+        if agent.representation != STATE_VERSION:
+            raise ValueError("Incompatible old table")
+        records = [model["table"]]
+    else:
+        if model["state"] != agent.representation:
+            raise ValueError("Incompatible policy state")
+        records = model["tables"]
+    if len(records) != len(tables(agent)):
+        raise ValueError("Missing policy tables")
+    for index, (table, rows) in enumerate(zip(tables(agent), records)):
+        lengths = (9,) if agent.representation == STATE_VERSION else (4,)
+        if isinstance(agent, RescuePolicy):
+            lengths = (3, 5, 7, 9) if index < agent.count else (3,)
+        for key, values in rows:
+            if (len(key) not in lengths or any(type(i) is not int for i in key)
+                    or len(values) != len(ACTIONS)
+                    or any(type(q) not in (int, float) or not math.isfinite(q) for q in values)):
+                raise ValueError("Invalid state or action values")
+            table.q_values[tuple(key)] = values
+        if len(table.q_values) != len(rows):
+            raise ValueError("Duplicate state")
+
+
 def bundle(config, agents, history):
     return {**FORMAT, "config": asdict(config), "history": history,
-            "models": [{"algorithm": a.name, "completed": a.trained_episodes,
-                        "table": list(a.q_values.items())} for a in agents]}
+            "models": [pack(a) for a in agents]}
 
 
 def policies(agents, seed):
     result = {a.name: a for a in agents}
     if len(result) == 3:
-        result[Ensemble.name] = Ensemble(agents, seed)
+        result[Ensemble.name] = Ensemble(agents, seed, method="vote")
     return result
 
 
@@ -51,19 +89,19 @@ def restore(data):
                 row["algorithm"] != name or row["episode"] != i or row["map_type"] != config.map_type
                 for i, row in enumerate(rows, 1)):
             raise ValueError("Inconsistent episode metadata")
+        expected = config.difficulty
+        for row in rows:
+            if expected != "all" and row["difficulty"] != expected:
+                raise ValueError("Inconsistent curriculum")
+            if row.get("transition"):
+                expected = row["transition"]["following"]
         if any(row["difficulty"] not in {s.name for s in SCENARIOS}
-               or (config.difficulty != "all" and row["difficulty"] != config.difficulty)
                or row["seed"] != config.seed * 100_000 + i
                or type(row["success"]) is not bool for i, row in enumerate(rows)):
             raise ValueError("Incompatible training history")
-        agent = LEARNERS[name](config.seed, config.alpha, config.gamma)
-        for key, values in model["table"]:
-            if (len(key) != 9 or any(type(i) is not int for i in key)
-                    or len(values) != len(ACTIONS)
-                    or any(type(q) not in (int, float) or not math.isfinite(q) for q in values)):
-                raise ValueError("Invalid state or action values")
-            agent.q_values[tuple(key)] = values
-        if not agent.size() or agent.size() != rows[-1]["states"] or agent.size() != len(model["table"]):
+        agent = make_agent(replace(config, algorithm=name))
+        unpack(agent, model)
+        if not agent.size() or agent.size() != rows[-1]["states"]:
             raise ValueError("Inconsistent state count")
         agent.trained_episodes = config.episodes
         agent.training_success_rate = fmean(row["success"] for row in rows[-200:])
@@ -116,12 +154,15 @@ class TrainingJobs:
             raise RuntimeError("Training already in progress")
 
     def policy(self, name=None):
+        return self.selection(name)[0]
+
+    def selection(self, name=None):
         with self.lock:
             if name is None:
                 name = self.active
             if not isinstance(name, str) or name not in self.models:
                 raise ValueError("Requested policy is not trained")
-            return self.models[name]
+            return self.models[name], self.model_id, self.config
 
     def status(self):
         with self.lock:

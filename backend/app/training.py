@@ -6,7 +6,9 @@ import random
 from statistics import fmean
 from time import perf_counter
 
-from .agent import LEARNERS, STATE_VERSION, SarsaAgent, encode, greedy, probability
+from .agent import LEARNERS, STATE_VERSION, Ensemble, SarsaAgent, TransferAgent, encode, greedy, probability
+from .curriculum import Curriculum
+from .rescue import ADVANCED, RescuePolicy, Responders
 from .environment import ACTIONS, SCENARIOS, RescueEnvironment
 
 MODES = ("fixed", "random", "dynamic")
@@ -35,7 +37,7 @@ class Config:
 
     def __post_init__(self):
         validate_budget(self.episodes, self.seed, 20_000)
-        if self.algorithm not in (*LEARNERS, "all"):
+        if self.algorithm not in (*LEARNERS, *ADVANCED, TransferAgent.name, "all"):
             raise ValueError("Unknown algorithm")
         if self.difficulty not in (*DIFFICULTIES, "all") or self.map_type not in MODES:
             raise ValueError("Invalid difficulty or map_type")
@@ -75,25 +77,38 @@ def learn_episode(agent, env, epsilon, cancelled):
         action = next_action if next_action is not None else agent.select_action(state, allowed, epsilon)
 
 
+def make_agent(config, representation=STATE_VERSION):
+    args = config.seed, config.alpha, config.gamma
+    if config.algorithm in ADVANCED:
+        return RescuePolicy(config.algorithm, *args)
+    if config.algorithm == TransferAgent.name:
+        return TransferAgent(*args)
+    return LEARNERS[config.algorithm](*args, representation)
+
+
 def train(config, *, representation=STATE_VERSION, schedule="exponential", balanced=True,
+          adaptive=True,
           progress=None, cancelled=lambda: False):
     if config.algorithm == "all":
         raise ValueError("Use TrainingJobs to train all three learners")
     if schedule not in ("linear", "exponential"):
         raise ValueError("Unknown exploration schedule")
-    agent = LEARNERS[config.algorithm](config.seed, config.alpha, config.gamma, representation)
+    agent = make_agent(config, representation)
     rng = random.Random(config.seed)
     ids = (list(range(len(SCENARIOS))) if config.difficulty == "all"
            else [DIFFICULTIES.index(config.difficulty)])
     agent.scenarios = []
-    windows = {i: deque(maxlen=100) for i in ids}
+    controller = Curriculum(ids[0]) if adaptive and len(ids) == 1 else None
+    windows = {i: deque(maxlen=100) for i in range(len(SCENARIOS))}
     recent = deque(maxlen=200)
     history = []
     start = perf_counter()
     for episode in range(config.episodes):
         if cancelled():
             raise Cancelled()
-        if balanced:
+        if controller:
+            index = controller.level
+        elif balanced:
             if episode % len(ids) == 0:
                 rng.shuffle(ids)
             index = ids[episode % len(ids)]
@@ -108,8 +123,19 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
             epsilon = config.epsilon - (config.epsilon - config.minimum) * episode / max(
                 1, int(config.episodes * .75))
         epsilon = max(config.minimum, epsilon)
-        learn_episode(agent, env, epsilon, cancelled)
+        if isinstance(agent, RescuePolicy):
+            team = Responders(env, agent, agent.rng)
+            while not env.done:
+                if cancelled():
+                    raise Cancelled()
+                team.step(epsilon, learn=True)
+        else:
+            learn_episode(agent, env, epsilon, cancelled)
         metrics = env.metrics()
+        if isinstance(agent, RescuePolicy):
+            metrics["robots"] = team.robots()
+        if controller and episode + 1 < config.episodes:
+            metrics["transition"] = controller.observe(episode + 1, metrics)
         recent.append(metrics["success"])
         window = windows[index]
         window.append(metrics)
@@ -152,15 +178,20 @@ def evaluate(agent, episodes=100, seed=9000, scenario_ids=None, map_type="fixed"
             env_seed = seed + index * 100_000 + episode
             env = RescueEnvironment(index, env_seed, map_type=map_type)
             rng = random.Random(env_seed + 2**40)
+            if isinstance(agent, RescuePolicy):
+                team = Responders(env, agent, rng)
+                while not env.done:
+                    team.step()
             while not env.done:
                 key = encode(env, agent.representation)
                 members = getattr(agent, "members", (agent,))
                 seen += any(key in member.q_values for member in members)
-                values = agent.values(key)
-                env.advance(ACTIONS[greedy(values, env.allowed_actions(), rng)])
+                allowed = env.allowed_actions()
+                values = agent.values(key, allowed, rng) if isinstance(agent, Ensemble) else agent.values(key)
+                env.advance(ACTIONS[greedy(values, allowed, rng)])
             rows.append(env.metrics())
         results.append(dict(summarize(rows), scenario=DIFFICULTIES[index], map_type=map_type,
-                            visited_fraction=seen / sum(m["steps"] for m in rows),
+                            visited_fraction=None if isinstance(agent, RescuePolicy) else seen / sum(m["steps"] for m in rows),
                             successful=summarize([m for m in rows if m["success"]]),
                             failed=summarize([m for m in rows if not m["success"]])))
     return {"algorithm": agent.name, "seed": seed, "results": results}

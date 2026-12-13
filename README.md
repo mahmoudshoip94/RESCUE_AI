@@ -1,12 +1,12 @@
-# RESCUE_AI — V3 Phase 2
+# RESCUE_AI — V3 Phase 3
 
-Train one autonomous responder to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
+Train one or two autonomous responders to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 
-[Phase 2 training API and experiments](docs/V3_PHASE_2.md) · [Phase 1 engine](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
+[Phase 3 results and setup](docs/V3_PHASE_3.md) · [Phase 2 training API and experiments](docs/V3_PHASE_2.md) · [Phase 1 engine](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
 
 ## Run locally
 
-Use Python 3.10 or newer on PATH and a browser. The application uses only the Python standard library and static web files. No package installation, database, credentials or build step is required.
+Use Python 3.10 or newer on PATH and a browser. Install NumPy for local speech features with `python -m pip install -r backend/requirements.txt`. The simulation and RL algorithms use the standard library. Speech requires recorded examples and a local English system voice or FFmpeg with Flite. No database, credentials or frontend build is required.
 
 From the repository root on Windows, run `.\run.bat` in PowerShell. Alternatively, run these commands in two separate terminals from the repository root on any supported platform (use `python3` if needed).
 
@@ -20,9 +20,9 @@ python -m http.server 3000 --bind 127.0.0.1 --directory frontend
 
 Open http://127.0.0.1:3000 after both servers start. Use this exact origin for browser access to the API. Check http://127.0.0.1:8000/api/health for status `ok`. Stop each process with Ctrl+C.
 
-1. In **Mission control**, choose a map and start a mission. The dashboard starts fixed maps. Reset to start over.
-2. In **Train agent**, train with the defaults. Use **Agent step** or **Run agent** on an active mission. The policy chooses every action, including rescue.
-3. In **Evaluate agent**, evaluate all maps with the defaults to compare the four fixed difficulties. The table shows success and average outcomes.
+1. In **Train agent**, select an algorithm, map type, training budget and hyperparameters. Choose a starting difficulty for automatic adaptation or use the balanced mix. Training runs in the background.
+2. In **Mission control**, choose a trained policy, difficulty and map type. Start or reset after switching policies. Agent step and Run agent control execution, never movement. Cooperative missions display two robots on one grid.
+3. Use **Evaluate agent** for frozen evaluation. Dynamic deployment learns after map changes in separate memory. See [Phase 3](docs/V3_PHASE_3.md) for voice recording and evaluation instructions.
 
 ### Cloud
 
@@ -38,11 +38,9 @@ Port 8000 is reserved in the onboarding environment. Use the saved cloud startup
 
 ## Learning model and limitations
 
-The backend supports Q-Learning, SARSA, Expected SARSA and an equal-weight ensemble on fixed, random and dynamic maps. The existing dashboard trains Q-Learning on fixed maps. Use the [backend API](docs/V3_PHASE_2.md) for other configurations. Conditioning on nearby terrain and victim offsets improves reuse on familiar maps. Transfer to generated maps remains weak.
+The three original algorithms train individually or together with a voting ensemble. Transfer Q, Hierarchical and Cooperative are separate training choices. Earlier model bundles remain available via the API. Learned policies perform much better on familiar layouts than on unseen Hard and Expert maps.
 
-Training runs in the background. The latest completed bundle in `models/phase2/` loads on restart. The current mission is transient. The baseline-v2 tag preserves the original implementation and tests.
-
-Reproduce the experiment tables and curves from the repository root with `python -m backend.experiments` followed by `python -m backend.report`. See [the measured summary](docs/phase2-summary.csv).
+The latest completed bundle in `models/phase2/` loads on restart. Dynamic deployment memory is kept separately under its online subdirectory. The mission itself is transient. The baseline-v2 tag preserves the original implementation and tests.
 
 ## Tests
 
@@ -56,4 +54,4 @@ The suite covers Python logic. For a browser smoke test, follow the three steps 
 
 ## Historical scope
 
-The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality. Voice controls, multi-agent coordination, online adaptation during play, automatic difficulty adjustment and hierarchical RL remain outside Phase 2.
+The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality.

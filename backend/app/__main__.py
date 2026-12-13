@@ -1,22 +1,26 @@
 """Run the local rescue API with ``python -m backend.app``."""
 
 import json
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from urllib.parse import urlsplit
 
-from .agent import encode
+from .deployment import Deployment
 from .jobs import TrainingJobs
 from .training import Config, evaluate
-from .environment import ACTIONS, SCENARIOS, RescueEnvironment
+from .environment import SCENARIOS, RescueEnvironment
 
 
+# Preserve the cloud launcher import while serving concurrent requests.
+HTTPServer = ThreadingHTTPServer
 HOST = "127.0.0.1"
 PORT = 8000
 FRONTEND_ORIGIN = "http://127.0.0.1:3000"
 MAX_REQUEST_BYTES = 16_384
 
 active_mission = None
+deployment = None
 jobs = TrainingJobs()
 mission_lock = Lock()
 
@@ -88,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
             })
         elif path == "/api/mission":
             with mission_lock:
-                snapshot = active_mission.snapshot() if active_mission else None
+                snapshot = (deployment or active_mission).snapshot() if active_mission else None
             if snapshot is None:
                 self._send_json(404, {"error": "no_active_mission", "message": "Create a mission with POST /api/mission/reset"})
             else:
@@ -106,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self._request_path()
+        if path == "/api/voice":
+            self._voice()
+            return
         try:
             payload = self._read_json()
         except OverflowError as exc:
@@ -116,7 +123,22 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            if path == "/api/agent/train":
+            if path == "/api/voice/status":
+                from .voice import spoken_status
+                with mission_lock:
+                    mission = active_mission.snapshot() if active_mission else None
+                try:
+                    sound = spoken_status(mission, payload.get("running") is True)
+                except (OSError, subprocess.SubprocessError):
+                    self._send_json(503, {"message": "Local speech synthesis unavailable"})
+                    return
+                self.send_response(200)
+                self._cors_headers()
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(sound)))
+                self.end_headers()
+                self.wfile.write(sound)
+            elif path == "/api/agent/train":
                 self._send_json(202, {"job": jobs.start(Config(**payload))})
             elif path == "/api/training/cancel":
                 self._send_json(200, {"job": jobs.cancel(payload.get("id"))})
@@ -127,35 +149,59 @@ class Handler(BaseHTTPRequestHandler):
                 self._reset(payload)
             elif path in ("/api/agent/evaluate", "/api/mission/agent-step"):
                 try:
-                    policy = jobs.policy(payload.get("algorithm"))
+                    policy, model_id, config = jobs.selection(payload.get("algorithm"))
                 except ValueError as error:
                     self._send_json(409, {"error": "agent_not_trained", "message": str(error)})
                     return
                 if path == "/api/agent/evaluate":
-                    scenario = payload.get("scenario")
+                    scenario = payload.get("scenario", None if config.difficulty == "all" else config.difficulty)
                     ids = None if scenario is None else [scenario_id(scenario)]
                     result = evaluate(policy, payload.get("episodes", 100), payload.get("seed", 9000),
                                       ids, payload.get("map_type", "fixed"))
                     self._send_json(200, result)
                 else:
-                    self._step(policy)
+                    self._step(policy, model_id)
             else:
                 self._send_json(404, {"error": "not_found"})
         except (ValueError, TypeError) as error:
             self._send_json(400, {"error": "invalid_request", "message": str(error)})
+        except (OSError, EOFError):
+            self._send_json(500, {"message": "Deployment memory unavailable"})
         except RuntimeError as error:
             self._send_json(409, {"error": "conflict", "message": str(error)})
 
+    def _voice(self):
+        from . import voice
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get_content_type() != "audio/wav" or not 44 <= length <= 100000:
+                raise ValueError("Send a mono WAV up to three seconds")
+            if not voice.MODEL.exists():
+                self._send_json(409, {"message": "Train a local voice model from recordings first."})
+                return
+            with voice.np.load(voice.MODEL, allow_pickle=False) as model:
+                result = voice.recognize(self.rfile.read(length), model)
+            self._send_json(200, result)
+        except (ValueError, OSError, KeyError) as error:
+            self._send_json(400, {"message": str(error)})
+
     def _reset(self, payload):
-        global active_mission
+        global active_mission, deployment
         mission = RescueEnvironment(scenario_id(payload.get("scenario", 0)), payload.get("seed"),
                                     map_type=payload.get("map_type", "fixed"))
-        snapshot = mission.snapshot()
         with mission_lock:
-            active_mission = mission
+            if deployment and not deployment.env.done:
+                deployment.save()
+            session = None
+            if payload.get("algorithm"):
+                policy, model_id, _ = jobs.selection(payload["algorithm"])
+                session = Deployment(mission, policy, mission.seed, directory=jobs.directory, model_id=model_id)
+            active_mission, deployment = mission, session
+            snapshot = (session or mission).snapshot()
         self._send_json(201, {"mission": snapshot})
 
-    def _step(self, policy):
+    def _step(self, policy, model_id):
+        global deployment
         with mission_lock:
             if active_mission is None:
                 status = 404
@@ -165,9 +211,14 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"error": "mission_finished", "message": "Reset the mission before taking another step"}
             else:
                 status = 200
-                state = encode(active_mission, policy.representation)
-                action = policy.select_action(state, active_mission.allowed_actions())
-                result = active_mission.step(ACTIONS[action])
+                if deployment is None:
+                    deployment = Deployment(active_mission, policy, active_mission.seed,
+                                            directory=jobs.directory, model_id=model_id)
+                if deployment.model_id != model_id or deployment.base.name != policy.name:
+                    raise RuntimeError("Reset the mission to switch trained policies")
+                action, reward = deployment.step()
+                result = dict(action=action, reward=reward, terminated=active_mission.terminated,
+                              truncated=active_mission.truncated, mission=deployment.snapshot())
         self._send_json(status, result)
 
     def do_PUT(self):

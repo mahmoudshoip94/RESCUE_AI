@@ -20,6 +20,9 @@ const missionError = document.querySelector("#mission-error");
 const trainingError = document.querySelector("#training-error");
 const evaluationError = document.querySelector("#evaluation-error");
 
+const policySelect = document.querySelector("#policy");
+const cancelTraining = document.querySelector("#cancel-training");
+let trainingId = null;
 let scenarios = [];
 let activeMission = null;
 let isAgentTrained = false;
@@ -199,6 +202,10 @@ function renderMission(mission) {
   const missionBadge = mission.done ? (mission.success ? "MISSION COMPLETE" : "MISSION ENDED") : "MISSION ACTIVE";
   badge.textContent = missionBadge;
   badge.className = `state-pill ${mission.done ? (mission.success ? "online-pill" : "offline-pill") : "online-pill"}`;
+  const details = (mission.robots || []).map((robot, i) =>
+    `R${i + 1}: ${robot.energy_used} EU · reward ${robot.reward} · target ${robot.target === null ? "—" : robot.target + 1}`);
+  if (mission.map_type === "dynamic") details.push(`${mission.change_count} changes · ${mission.adaptation?.updates || 0} online steps`);
+  document.querySelector("#team-status").textContent = details.join(" | ");
   renderMap(mission);
   syncMissionControls();
 }
@@ -215,7 +222,8 @@ function renderMap(mission) {
   const walls = new Set(mission.walls.map((point) => point.join(",")));
   const hazards = new Set(mission.hazards.map((point) => point.join(",")));
   const victims = mission.victims.map((victim) => ({ ...victim, key: victim.position.join(",") }));
-  const robotKey = mission.position.join(",");
+  const robots = mission.robots || [{ position: mission.position }];
+  const robotKeys = robots.map(robot => robot.position.join(","));
   const baseKey = mission.base.join(",");
 
   for (let row = 0; row < mission.dimensions[0]; row += 1) {
@@ -230,14 +238,18 @@ function renderMap(mission) {
       if (key === baseKey) { cell.classList.add("base"); contents.push("base"); }
       const tokens = document.createElement("span");
       tokens.className = "map-tokens";
-      if (key === baseKey && key !== robotKey) tokens.append(makeToken("B", "base-token"));
+      if (key === baseKey && !robotKeys.includes(key)) tokens.append(makeToken("B", "base-token"));
       for (const [index, victim] of victims.entries()) {
         if (victim.key === key) {
-          if (key !== robotKey) tokens.append(makeToken(`V${index + 1}`, victim.rescued ? "victim rescued" : "victim"));
+          if (!robotKeys.includes(key)) tokens.append(makeToken(`V${index + 1}`, victim.rescued ? "victim rescued" : "victim"));
           contents.push(victim.rescued ? `victim ${index + 1} rescued` : `victim ${index + 1}`);
         }
       }
-      if (key === robotKey) { tokens.append(makeToken("R", "robot")); contents.push("responder"); }
+      if (robotKeys.includes(key)) {
+        const label = robots.length > 1 ? `R${robotKeys.indexOf(key) + 1}` : "R";
+        tokens.append(makeToken(label, "robot"));
+        contents.push(label);
+      }
       if (tokens.childElementCount) cell.append(tokens);
       cell.setAttribute("aria-label", `Row ${row + 1}, column ${column + 1}${contents.length ? `: ${contents.join(", ")}` : ""}`);
       map.append(cell);
@@ -280,7 +292,7 @@ async function resetMission() {
   try {
     const selected = scenarios.find((item) => String(item.id) === scenarioSelect.value);
     if (!selected) throw new Error("Choose a scenario before starting a mission.");
-    const payload = await apiRequest("/api/mission/reset", { method: "POST", body: { scenario: selected.id } });
+    const payload = await apiRequest("/api/mission/reset", { method: "POST", body: { scenario: selected.id, map_type: document.querySelector("#mission-map-type").value, algorithm: policySelect.value || undefined } });
     renderMission(payload.mission);
   } catch (error) {
     showError(missionError, error.message);
@@ -293,7 +305,7 @@ async function performMissionStep(path, body) {
   clearError(missionError);
   setMissionBusy(true);
   try {
-    const result = await apiRequest(path, { method: "POST", body });
+    const result = await apiRequest(path, { method: "POST", body: { ...body, algorithm: policySelect.value } });
     renderMission(result.mission);
     const reward = Number(result.reward);
     document.querySelector("#mission-event").textContent = `${result.action} · reward ${reward >= 0 ? "+" : ""}${reward.toFixed(0)} · ${result.mission.last_event}`;
@@ -310,7 +322,35 @@ async function performMissionStep(path, body) {
 async function loadAgent() {
   const payload = await apiRequest("/api/agent");
   if (!payload.agent) throw new Error("Agent status response is missing the agent field.");
+  policySelect.replaceChildren(...payload.available.map(name => new Option(name, name)));
+  if (payload.agent.trained) policySelect.value = payload.agent.algorithm;
   renderAgent(payload.agent);
+  if (payload.agent.trained) await loadCurves();
+}
+
+async function loadCurves() {
+  const { history } = await apiRequest("/api/training/metrics");
+  const series = new Map();
+  for (const row of history) {
+    const name = `${row.algorithm} · ${row.difficulty} · ${row.map_type}`;
+    if (!series.has(name)) series.set(name, []);
+    series.get(name).push(row);
+  }
+  if (!series.size) return;
+  const select = document.querySelector("#curve-series");
+  select.replaceChildren(...Array.from(series.keys(), name => new Option(name, name)));
+  select.disabled = false;
+  select.onchange = () => {
+    const rows = series.get(select.value);
+    const last = rows[rows.length - 1];
+    const svg = document.querySelector("#curve");
+    svg.removeAttribute("hidden");
+    svg.querySelector("polyline").setAttribute("points", rows.map((r, i) =>
+      `${34 + 310 * i / Math.max(rows.length - 1, 1)},${92 - 84 * r.rolling_success}`).join(" "));
+    document.querySelector("#curve-summary").textContent =
+      `${rows.length} episodes · latest window ${(100 * last.rolling_success).toFixed(1)}% · mean reward ${last.rolling_reward.toFixed(1)}`;
+  };
+  select.onchange();
 }
 
 function renderAgent(agent) {
@@ -335,20 +375,27 @@ async function handleTraining(event) {
     showError(trainingError, "Episodes must be from 1 to 20,000 and the seed must be an integer.");
     return;
   }
+  const field = id => document.getElementById(id).value;
+  const config = { episodes, seed, algorithm: field("algorithm"), difficulty: field("difficulty"), map_type: field("training-map") };
+  for (const key of ["alpha", "gamma", "epsilon", "decay", "minimum"]) config[key] = Number(field(key));
   const button = document.querySelector("#train-button");
   button.disabled = true;
   button.textContent = "Training…";
   clearResults("Training a new policy. Evaluate it to view updated results.");
-  document.querySelector("#agent-status-title").textContent = `Training Q-Learning · ${episodes} episodes`;
+  document.querySelector("#agent-status-title").textContent = `Training ${config.algorithm} · ${episodes} episodes`;
   document.querySelector("#agent-status-detail").textContent = "The backend is running the training episodes. This may take a moment.";
   try {
-    const { job } = await apiRequest("/api/agent/train", { method: "POST", body: { episodes, seed } });
+    const { job } = await apiRequest("/api/agent/train", { method: "POST", body: config });
+    trainingId = job.id;
+    cancelTraining.disabled = false;
     while (true) {
       await wait(400);
       const status = await apiRequest("/api/training");
       if (status.job.id !== job.id) throw new Error("Training job changed. Check agent status.");
       if (status.job.status === "completed") {
-        renderAgent(status.agent);
+        await loadAgent();
+        evaluationScenario.value = config.difficulty === "all" ? "" : String(scenarios.find(s => s.name === config.difficulty).id);
+        document.querySelector("#evaluation-map").value = config.map_type;
         break;
       }
       if (["cancelled", "failed"].includes(status.job.status)) {
@@ -362,7 +409,9 @@ async function handleTraining(event) {
     try { await loadAgent(); } catch { /* Preserve the original training error. */ }
   } finally {
     button.disabled = false;
-    button.textContent = "Train Q-Learning";
+    trainingId = null;
+    cancelTraining.disabled = true;
+    button.textContent = "Train policy";
   }
 }
 
@@ -376,7 +425,8 @@ async function handleEvaluation(event) {
     showError(evaluationError, "Episodes must be from 1 to 1,000 and the seed must be an integer.");
     return;
   }
-  const body = { episodes, seed };
+  const body = { episodes, seed, scenario: null, algorithm: policySelect.value,
+    map_type: document.querySelector("#evaluation-map").value };
   if (evaluationScenario.value !== "") body.scenario = Number(evaluationScenario.value);
   const button = document.querySelector("#evaluate-button");
   button.disabled = true;
@@ -465,6 +515,12 @@ function updateNavigation() {
   }
 }
 
+cancelTraining.addEventListener("click", async () => {
+  try {
+    await apiRequest("/api/training/cancel", { method: "POST", body: { id: trainingId } });
+    cancelTraining.disabled = true;
+  } catch (error) { showError(trainingError, error.message); }
+});
 scenarioSelect.addEventListener("change", updateScenarioInfo);
 document.querySelector("#start-mission").addEventListener("click", resetMission);
 document.querySelector("#reset-mission").addEventListener("click", resetMission);

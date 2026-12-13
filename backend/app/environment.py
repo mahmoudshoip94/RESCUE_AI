@@ -42,6 +42,8 @@ class RescueEnvironment:
 
         self.scenario, self.spec, self.seed, self.rng = scenario, spec, seed, rng
         self.layout = layout
+        self.occupied = set()
+        self.robot_collision = False
         self.position = start
         self.walls, self.hazards = set(layout.walls), set(layout.hazards)
         self.moving = {}
@@ -93,7 +95,7 @@ class RescueEnvironment:
                      if not self.rescued_mask & (1 << i)]
         budget = self.spec.limit - self.steps
         for kind, old in self.moving.items():
-            occupied = self.walls | self.hazards | set(self.layout.victims)
+            occupied = self.walls | self.hazards | set(self.layout.victims) | self.occupied
             occupied.update((self.position, self.layout.start))
             candidates = [(r, c) for r in range(self.spec.rows) for c in range(self.spec.columns)
                           if (r, c) not in occupied]
@@ -106,6 +108,9 @@ class RescueEnvironment:
                     if not any(self.spec.contains(n) and n not in proposed for n in neighbors):
                         continue
                     if not solvable(self.spec, self.position, proposed, remaining, budget):
+                        continue
+                    if any(not solvable(self.spec, cell, proposed, remaining, budget)
+                           for cell in self.occupied):
                         continue
                     self.walls = proposed
                 else:
@@ -155,10 +160,11 @@ class RescueEnvironment:
             self.last_event = f"Slip: {ACTIONS[direction].lower()}"
         dr, dc = MOVES[direction]
         target = self.position[0] + dr, self.position[1] + dc
-        if not self.spec.contains(target) or target in self.walls:
+        self.robot_collision = target in self.occupied
+        if self.robot_collision or not self.spec.contains(target) or target in self.walls:
             self.blocked += 1
             self.invalid_actions += 1
-            self.last_event = "Blocked route"
+            self.last_event = "Robot collision" if self.robot_collision else "Blocked route"
             return -5, 1
         self.position = target
         if target in self.hazards:
@@ -174,6 +180,7 @@ class RescueEnvironment:
         if not isinstance(action, str) or action.upper() not in ACTIONS:
             raise ValueError(f"Action must be one of {', '.join(ACTIONS)}")
         action = action.upper()
+        self.robot_collision = False
         self.steps += 1
         self.last_event = action.title()
         if action == "WAIT":

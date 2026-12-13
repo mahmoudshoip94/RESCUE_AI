@@ -22,6 +22,9 @@ def encode(env, representation=STATE_VERSION):
     # Victim index order is stable. No routing or action ranking is involved.
     vr, vc = next((cell for i, cell in enumerate(env.layout.victims)
                    if not env.rescued_mask & (1 << i)), env.position)
+    if representation == "direction":
+        return ((vr > row) - (vr < row), (vc > col) - (vc < col), terrain,
+                int(4 in env.allowed_actions()))
     if representation == "relative":
         return (env.spec.victim_count - env.rescued_mask.bit_count(), vr - row, vc - col, terrain,
                 int(env.position in env.layout.victims and 4 in env.allowed_actions()))
@@ -103,6 +106,13 @@ class QLearningAgent(TabularAgent):
         return max(values[a] for a in allowed)
 
 
+class TransferAgent(QLearningAgent):
+    name = "Transfer Q"
+
+    def __init__(self, seed, alpha, gamma):
+        super().__init__(seed, alpha, gamma, "direction")
+
+
 class SarsaAgent(TabularAgent):
     name = "SARSA"
 
@@ -130,7 +140,10 @@ class Ensemble(Policy):
     name = "Ensemble"
     training_success_rate = None
 
-    def __init__(self, agents, seed=0):
+    def __init__(self, agents, seed=0, method="equal"):
+        if method not in ("equal", "vote", "normalized"):
+            raise ValueError("Invalid ensemble method")
+        self.method = method
         self.members = tuple(agents)
         if (len(self.members) != 3 or {a.name for a in self.members} != set(LEARNERS)
                 or len({a.representation for a in self.members}) != 1
@@ -145,9 +158,30 @@ class Ensemble(Policy):
     def size(self):
         return self._size
 
-    def values(self, state):
-        # Missing rows contribute zeros. All missing means a uniform greedy tie.
-        return tuple(math.fsum(column) / 3 for column in zip(*(a.values(state) for a in self.members)))
+    def values(self, state, allowed=None, rng=None):
+        if self.method == "equal":
+            return tuple(math.fsum(column) / 3 for column in zip(*(a.values(state) for a in self.members)))
+        if allowed is None:
+            allowed = range(len(ACTIONS))
+        scores = list(ZERO)
+        for member in self.members:
+            if state not in member.q_values:
+                continue
+            row = member.values(state)
+            if self.method == "vote":
+                scores[greedy(row, allowed, rng or self.rng)] += 1
+            else:
+                low, high = min(row[i] for i in allowed), max(row[i] for i in allowed)
+                if high > low:
+                    for i in allowed:
+                        scores[i] += (row[i] - low) / (high - low) / len(self.members)
+        return tuple(scores)
+
+    def select_action(self, state, allowed_actions, epsilon=0.0):
+        check_actions(allowed_actions)
+        if epsilon != 0:
+            raise ValueError("Ensemble selection is greedy")
+        return greedy(self.values(state, allowed_actions), allowed_actions, self.rng)
 
 
 def train_agent(episodes=4000, seed=11):
