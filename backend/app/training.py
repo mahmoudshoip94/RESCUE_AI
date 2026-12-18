@@ -114,6 +114,8 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
     recent = deque(maxlen=200)
     history = []
     start = perf_counter()
+    level_episode = 0
+    previous_level = None
     for episode in range(config.episodes):
         if cancelled():
             raise Cancelled()
@@ -125,17 +127,21 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
             index = ids[episode % len(ids)]
         else:
             index = rng.choice(ids)
+        if controller and index != previous_level:
+            level_episode = 0
+        previous_level = index
         if episode_started:
             episode_started(agent.name, episode + 1, SCENARIOS[index])
         if DIFFICULTIES[index] not in agent.scenarios:
             agent.scenarios.append(DIFFICULTIES[index])
         env_seed = config.seed * 100_000 + episode
         env = RescueEnvironment(index, env_seed, map_type=config.map_type)
-        epsilon = config.epsilon * config.decay**episode
+        epsilon = config.epsilon * config.decay**(level_episode if controller else episode)
         if schedule == "linear":
             epsilon = config.epsilon - (config.epsilon - config.minimum) * episode / max(
                 1, int(config.episodes * .75))
         epsilon = max(config.minimum, epsilon)
+        level_episode += 1
         if isinstance(agent, RescuePolicy):
             team = Responders(env, agent, agent.rng)
             while not env.done:

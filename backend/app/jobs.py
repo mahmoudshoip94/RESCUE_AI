@@ -48,7 +48,7 @@ def unpack(agent, model):
         raise ValueError("Missing policy tables")
     for index, (table, rows) in enumerate(zip(tables(agent), records)):
         base = 9 if agent.representation == STATE_VERSION else 4
-        lengths = {base + 1 + s.victim_count for s in SCENARIOS}
+        lengths = {10} if agent.representation == STATE_VERSION else {base + 1 + s.victim_count for s in SCENARIOS}
         if isinstance(agent, RescuePolicy):
             lengths = {(3 + 4 * s.victim_count if index < agent.count else 3) for s in SCENARIOS}
         for key, values in rows:

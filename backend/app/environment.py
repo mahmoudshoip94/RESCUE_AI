@@ -249,6 +249,9 @@ class RescueEnvironment:
         if not isinstance(action, str) or action.upper() not in ACTIONS:
             raise ValueError(f"Action must be one of {', '.join(ACTIONS)}")
         action = action.upper()
+        waiting = [v for v in self.victims if v.status == "Waiting"]
+        target = min(waiting, key=lambda v: (v.remaining(self.steps) - abs(v.position[0]-self.position[0]) - abs(v.position[1]-self.position[1]), -SEVERITIES.index(v.severity))) if waiting else None
+        before_distance = (abs(target.position[0]-self.position[0]) + abs(target.position[1]-self.position[1])) if target else 0
         self.robot_collision = False
         self.steps += 1
         self.last_event = action.title()
@@ -268,6 +271,9 @@ class RescueEnvironment:
                 self.last_event = "No unrescued victim here"
         else:
             reward, energy = self._move(ACTIONS.index(action))
+            if target:
+                after_distance = abs(target.position[0]-self.position[0]) + abs(target.position[1]-self.position[1])
+                reward += 3 * (before_distance - after_distance)
 
         self.energy_used += energy
         self.path.append(self.position)

@@ -4,13 +4,26 @@ from collections import defaultdict
 import math
 import random
 
-from .environment import ACTIONS, MOVES
+from .environment import ACTIONS, MOVES, SEVERITIES
 
-STATE_VERSION = "local-v2"
+STATE_VERSION = "general-v2"
 ZERO = (0.0,) * len(ACTIONS)
+SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
 
 
 def encode(env, representation=STATE_VERSION):
+    if representation == STATE_VERSION:
+        waiting = [v for v in env.victims if v.status == "Waiting"]
+        row, col = env.position
+        terrain = tuple(int(not env.spec.contains((row+dr, col+dc)) or (row+dr, col+dc) in env.walls) for dr, dc in MOVES)
+        if not waiting:
+            return (0, 0, 0, 0, 0, *terrain, 0)
+        # Share values between layouts: urgency, severity and relative target geometry.
+        target = min(waiting, key=lambda v: (v.remaining(env.steps) - abs(v.position[0]-row) - abs(v.position[1]-col), -SEVERITY_RANK[v.severity]))
+        dr, dc = target.position[0]-row, target.position[1]-col
+        return (min(3, len(waiting)), max(-2, min(2, dr)), max(-2, min(2, dc)),
+                min(3, (abs(dr)+abs(dc))//4), min(2, target.remaining(env.steps)//10),
+                *terrain, SEVERITY_RANK[target.severity])
     if representation == "exact":
         return env.state()
     context = env.victim_key()
@@ -166,11 +179,13 @@ class Ensemble(Policy):
             allowed = range(len(ACTIONS))
         scores = list(ZERO)
         for member in self.members:
-            if state not in member.q_values:
-                continue
             row = member.values(state)
             if self.method == "vote":
-                scores[greedy(row, allowed, rng or self.rng)] += 1
+                if state in member.q_values:
+                    best = max(row[i] for i in allowed)
+                    for i in allowed:
+                        if abs(row[i] - best) < 1e-10:
+                            scores[i] += 1 / sum(abs(row[j] - best) < 1e-10 for j in allowed)
             else:
                 low, high = min(row[i] for i in allowed), max(row[i] for i in allowed)
                 if high > low:
