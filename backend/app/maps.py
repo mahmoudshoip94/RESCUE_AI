@@ -61,10 +61,10 @@ class Layout:
     hazards: frozenset[Cell]
 
 
-def solvable(spec, position, walls, remaining, budget):
+def rescue_ticks(spec, position, walls, remaining, budget):
     """BFS over cells and visited victims. Reserve one RESCUE per victim."""
     if not remaining:
-        return True
+        return 0
     moves_left = budget - len(remaining)
     bits = {cell: 1 << i for i, cell in enumerate(remaining)}
     goal = (1 << len(remaining)) - 1
@@ -76,7 +76,7 @@ def solvable(spec, position, walls, remaining, budget):
         if distance > moves_left:
             break
         if mask == goal:
-            return True
+            return distance + len(remaining)
         for dr, dc in MOVES:
             cell = row + dr, col + dc
             if spec.contains(cell) and cell not in walls:
@@ -84,7 +84,16 @@ def solvable(spec, position, walls, remaining, budget):
                 if state not in seen:
                     seen.add(state)
                     queue.append((state, distance + 1))
-    return False
+    return None
+
+
+def solvable(spec, position, walls, remaining, budget):
+    return rescue_ticks(spec, position, walls, remaining, budget) is not None
+
+
+@lru_cache(maxsize=256)
+def initial_rescue_ticks(spec, layout):
+    return rescue_ticks(spec, layout.start, layout.walls, layout.victims, spec.limit)
 
 
 def valid_layout(spec, layout):
@@ -93,7 +102,7 @@ def valid_layout(spec, layout):
     expected = 1 + len(layout.walls) + len(layout.hazards) + spec.victim_count
     return (len(layout.victims) == spec.victim_count and len(occupied) == expected
             and all(spec.contains(cell) for cell in occupied)
-            and solvable(spec, layout.start, layout.walls, layout.victims, spec.limit))
+            and initial_rescue_ticks(spec, layout) is not None)
 
 
 def generate(spec, rng, start):

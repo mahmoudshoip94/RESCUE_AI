@@ -23,22 +23,22 @@ def local_key(env, target):
         cell = r + dr, c + dc
         blocked = not env.spec.contains(cell) or cell in env.walls or cell in env.occupied
         terrain = 3 * terrain + (2 if blocked else int(cell in env.hazards))
-    return sign(tr - r), sign(tc - c), terrain
+    return (sign(tr - r), sign(tc - c), terrain, *env.victim_key())
 
 
 def goal_key(env):
     r, c = env.position
     offsets = [(sign(x-r), sign(y-c)) for x, y in env.layout.victims]
-    return (env.rescued_mask, *(n for offset in offsets for n in offset))
+    return (*env.victim_key(), env.rescued_mask, *(n for offset in offsets for n in offset))
 
 
 def remaining(env):
-    return [i for i in range(env.spec.victim_count) if not env.rescued_mask & (1 << i)]
+    return [i for i in range(env.spec.victim_count) if env.victims[i].status == "Waiting"]
 
 
 class RescuePolicy(Policy):
     """Each responder owns both a goal table and a primitive-action table."""
-    representation = "options-v1"
+    representation = "options-v2"
 
     def __init__(self, name, seed, alpha, gamma):
         if name not in ADVANCED:
@@ -160,7 +160,7 @@ class Responders:
                 continue
             active.value += self.policy.gamma ** active.elapsed * reward
             active.elapsed += 1
-            if env.done or env.rescued_mask & (1 << active.goal) or active.elapsed >= OPTION_LIMIT:
+            if env.done or env.victims[active.goal].status != "Waiting" or active.elapsed >= OPTION_LIMIT:
                 self._observe(j)
                 self._update_low(j, learn, True)
                 self._finish(j, learn)

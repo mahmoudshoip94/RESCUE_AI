@@ -171,13 +171,14 @@ function drawGrid(m) {
     });
   for (const v of m.victims)
     at(v.position, () => {
-      const color = colors.mint;
+      const color = v.status === "Expired" ? "#88909a" : colors.mint;
       c.shadowBlur = unit * 0.26;
       c.shadowColor = color + "88";
       dot(0, 0, 0.39, "#163d35");
       c.shadowBlur = 0;
       box(-0.38, -0.38, 0.76, 0.76, 0.38, null, color, 0.03);
-      if (v.rescued)
+      if (v.status === "Expired") label("X", 0, 0, color, 0.35);
+      else if (v.rescued)
         line(
           [
             [-0.18, 0],
@@ -235,7 +236,7 @@ function drawGrid(m) {
             "#102620",
             0.052,
           );
-        else label("!", 0.32, -0.31, "#102620", 0.26);
+        else label(victim.status === "Expired" ? "X" : "!", 0.32, -0.31, "#102620", 0.26);
       }
     });
   });

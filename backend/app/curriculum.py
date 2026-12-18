@@ -4,6 +4,7 @@ from collections import deque
 from statistics import fmean
 
 from .maps import SCENARIOS
+from .environment import HAZARD, TIMEOUT, EXPIRATION, FULL_SUCCESS, RESCUE_REWARD
 
 
 class Curriculum:
@@ -15,8 +16,8 @@ class Curriculum:
     def observe(self, episode, metrics):
         spec = SCENARIOS[self.level]
         # Conservative bounds from the actual per-action and terminal rewards.
-        floor = -10 * spec.limit - 25
-        ceiling = 50 * spec.victim_count + 100
+        floor = HAZARD * spec.limit + TIMEOUT + EXPIRATION * spec.victim_count
+        ceiling = max(RESCUE_REWARD.values()) * spec.victim_count + FULL_SUCCESS
         score = (metrics["total_reward"] - floor) / (ceiling - floor)
         self.window.append((metrics["success"], score))
         if len(self.window) < self.window.maxlen:

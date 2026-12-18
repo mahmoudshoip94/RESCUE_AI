@@ -134,15 +134,13 @@ function controls() {
   const state = !mission
     ? "Standby"
     : mission.done
-      ? mission.success
-        ? "Complete"
-        : "Timed out"
+      ? mission.outcome
       : running
         ? "Running"
         : mission.steps
           ? "Paused"
           : "Ready";
-  badge("#state", state, ["Ready", "Running", "Complete"].includes(state) ? "good" : "warn");
+  badge("#state", state, ["Ready", "Running", "Full success"].includes(state) ? "good" : "warn");
   const notice = training()
     ? "Training in progress. Simulation paused."
     : !ready
@@ -190,6 +188,11 @@ function display(m, action) {
     metric("Rescued", m.rescued_count + " <em>/ " + m.victims.length + "</em>", "check", "mint"),
     metric("Remaining", m.remaining_victims, "person", "blue"),
   ].join("");
+  $("#victims").innerHTML = m.victims.map((v) =>
+    `<div><b>V${v.id} &middot; ${v.severity}</b> &middot; ${v.status}<br>
+     <meter aria-label="Victim ${v.id} health" min="0" max="100" value="${v.health}"></meter>
+     ${number(v.health)}% &middot; ${v.remaining_time} ticks left</div>`
+  ).join("");
   const bots = m.robots || [{ energy_used: m.energy_used, decisions: m.steps, reward: m.total_reward }];
   $("#fleet").innerHTML = bots
     .map(

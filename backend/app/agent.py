@@ -6,13 +6,14 @@ import random
 
 from .environment import ACTIONS, MOVES
 
-STATE_VERSION = "local-v1"
+STATE_VERSION = "local-v2"
 ZERO = (0.0,) * len(ACTIONS)
 
 
 def encode(env, representation=STATE_VERSION):
     if representation == "exact":
         return env.state()
+    context = env.victim_key()
     row, col = env.position
     terrain = 0
     for dr, dc in MOVES:
@@ -21,16 +22,16 @@ def encode(env, representation=STATE_VERSION):
         terrain = terrain * 3 + code
     # Victim index order is stable. No routing or action ranking is involved.
     vr, vc = next((cell for i, cell in enumerate(env.layout.victims)
-                   if not env.rescued_mask & (1 << i)), env.position)
+                   if env.victims[i].status == "Waiting"), env.position)
     if representation == "direction":
-        return ((vr > row) - (vr < row), (vc > col) - (vc < col), terrain,
+        return ((vr > row) - (vr < row), (vc > col) - (vc < col), terrain, *context,
                 int(4 in env.allowed_actions()))
     if representation == "relative":
-        return (env.spec.victim_count - env.rescued_mask.bit_count(), vr - row, vc - col, terrain,
+        return (sum(v.status == "Waiting" for v in env.victims), vr - row, vc - col, terrain, *context,
                 int(env.position in env.layout.victims and 4 in env.allowed_actions()))
     if representation != STATE_VERSION:
         raise ValueError("Unknown state encoding")
-    return (env.spec.rows, env.spec.columns, row, col, env.rescued_mask, vr - row, vc - col, terrain,
+    return (env.spec.rows, env.spec.columns, row, col, env.rescued_mask, vr - row, vc - col, terrain, *context,
             int(4 in env.allowed_actions()))
 
 

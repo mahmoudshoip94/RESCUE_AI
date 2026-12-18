@@ -1,12 +1,39 @@
-"""Single-responder V3 environment with full observations and tabular state keys."""
+"""Discrete rescue mission shared by single and cooperative responders."""
 
+from dataclasses import dataclass
 import random
 
-from .maps import Difficulty, MOVES, SCENARIOS, fixed_layout, generate, solvable
+from .maps import Difficulty, MOVES, SCENARIOS, fixed_layout, generate, initial_rescue_ticks, solvable
 
 ACTIONS = ("UP", "DOWN", "LEFT", "RIGHT", "RESCUE", "WAIT")
 BASE = SCENARIOS[0].spawn
 CHANGE_INTERVAL = 5
+
+
+SEVERITIES = ("Stable", "Serious", "Critical")
+RESCUE_REWARD = dict(zip(SEVERITIES, (50, 65, 80)))
+MOVE, BLOCKED, HAZARD, INVALID_RESCUE = -1, -5, -10, -5
+EXPIRATION, FULL_SUCCESS, TIMEOUT = -60, 100, -25
+
+
+@dataclass
+class Victim:
+    id: int
+    position: tuple
+    severity: str
+    deadline: int
+    status: str = "Waiting"
+    resolved_at: int | None = None
+
+    def remaining(self, tick):
+        return max(0, self.deadline - (tick if self.resolved_at is None else self.resolved_at))
+
+    def snapshot(self, tick):
+        left = self.remaining(tick)
+        return dict(id=self.id, position=list(self.position), severity=self.severity,
+                    initial_deadline=self.deadline, remaining_time=left,
+                    health=round(100 * left / self.deadline, 1), status=self.status,
+                    rescued=self.status == "Rescued")
 
 
 class RescueEnvironment:
@@ -52,7 +79,16 @@ class RescueEnvironment:
                 if cells:
                     self.moving[kind] = rng.choice(sorted(cells))
         self._encode_map()
-        self.rescued_mask = 0
+        # A full rescue tour fits before even the earliest deadline. The validator
+        # supplies only its length; policies never receive a route.
+        earliest = initial_rescue_ticks(spec, layout)
+        attributes = random.Random(2026 if self.map_type == "fixed" else seed)
+        self.victims = []
+        for i, cell in enumerate(layout.victims):
+            rank = attributes.randrange(len(SEVERITIES))
+            slack = (spec.limit - earliest) * (3 - rank) // 4
+            deadline = earliest + slack + attributes.randrange(1 + spec.limit // 12)
+            self.victims.append(Victim(i + 1, cell, SEVERITIES[rank], deadline))
         self.steps = self.blocked = self.invalid_actions = self.hazard_visits = 0
         self.total_reward = self.energy_used = 0.0
         self.terminated = self.truncated = False
@@ -76,23 +112,40 @@ class RescueEnvironment:
 
     def state(self):
         phase = self.steps % CHANGE_INTERVAL if self.moving else 0
-        return (self.map_key, self.position, self.rescued_mask, self.spec.limit - self.steps, phase)
+        return (self.map_key, self.position, self.rescued_mask, self.spec.limit - self.steps, phase,
+                tuple((v.severity, v.deadline, v.status, v.resolved_at) for v in self.victims))
+
+    @property
+    def rescued_mask(self):
+        return sum(1 << i for i, v in enumerate(self.victims) if v.status == "Rescued")
+
+    def victim_key(self):
+        # Four time bands, signed directions and stable victim order.
+        row, col = self.position
+        key = [min(3, 4 * (self.spec.limit - self.steps) // self.spec.limit)]
+        for v in self.victims:
+            dr, dc = v.position[0] - row, v.position[1] - col
+            direction = 3 * ((dr > 0) - (dr < 0) + 1) + (dc > 0) - (dc < 0) + 1
+            urgency = min(3, 4 * v.remaining(self.steps) // v.deadline)
+            state = 4 if v.status == "Rescued" else 5 if v.status == "Expired" else urgency
+            key.append((SEVERITIES.index(v.severity) * 6 + state) * 9 + direction)
+        return tuple(key)
 
     def _victim_bit(self):
         for index, cell in enumerate(self.layout.victims):
-            if cell == self.position:
+            if cell == self.position and self.victims[index].status == "Waiting":
                 return 1 << index
         return 0
 
     def allowed_actions(self):
         actions = [0, 1, 2, 3, 5]
-        if self._victim_bit() & ~self.rescued_mask:
+        if self._victim_bit():
             actions.append(4)
         return actions
 
     def _change_map(self):
         remaining = [cell for i, cell in enumerate(self.layout.victims)
-                     if not self.rescued_mask & (1 << i)]
+                     if self.victims[i].status == "Waiting"]
         budget = self.spec.limit - self.steps
         for kind, old in self.moving.items():
             occupied = self.walls | self.hazards | set(self.layout.victims) | self.occupied
@@ -125,12 +178,22 @@ class RescueEnvironment:
 
     def metrics(self):
         rescued = self.rescued_mask.bit_count()
+        full = rescued == len(self.victims)
+        outcome = "Active"
+        if self.done:
+            outcome = "Full success" if full else "Partial rescue" if rescued else "Complete failure"
+        counts = {}
+        for severity in SEVERITIES:
+            group = [v for v in self.victims if v.severity == severity]
+            counts[severity] = (sum(v.status == "Rescued" for v in group), len(group))
         return {
+            "outcome": outcome, "victim_rescue_rate": rescued / len(self.victims),
+            "severity_counts": counts, "expired_count": sum(v.status == "Expired" for v in self.victims),
             "difficulty": self.spec.name, "steps": self.steps,
             "total_reward": self.total_reward, "energy_used": self.energy_used,
-            "rescued_count": rescued, "remaining_victims": self.spec.victim_count - rescued,
+            "rescued_count": rescued, "remaining_victims": sum(v.status == "Waiting" for v in self.victims),
             "hazards_encountered": self.hazard_visits, "blocked_movements": self.blocked,
-            "invalid_actions": self.invalid_actions, "success": self.terminated,
+            "invalid_actions": self.invalid_actions, "success": full,
             "change_count": len(self.changes),
         }
 
@@ -147,8 +210,7 @@ class RescueEnvironment:
             "hazards": list(map(list, sorted(self.hazards))),
             "dynamic_entities": {kind: list(cell) for kind, cell in self.moving.items()},
             "changes": [{**e, "from": e["from"][:], "to": e["to"][:]} for e in self.changes],
-            "victims": [{"position": list(cell), "rescued": bool(self.rescued_mask & (1 << i))}
-                        for i, cell in enumerate(self.layout.victims)],
+            "victims": [v.snapshot(self.steps) for v in self.victims],
             "step_limit": self.spec.limit, "remaining_steps": self.spec.limit - self.steps,
             "terminated": self.terminated, "truncated": self.truncated, "done": self.done,
             "last_event": self.last_event, "path": list(map(list, self.path)),
@@ -165,13 +227,13 @@ class RescueEnvironment:
             self.blocked += 1
             self.invalid_actions += 1
             self.last_event = "Robot collision" if self.robot_collision else "Blocked route"
-            return -5, 1
+            return BLOCKED, 1
         self.position = target
         if target in self.hazards:
             self.hazard_visits += 1
             self.last_event = "Hazard encountered"
-            return -10, 3
-        return -1, 1
+            return HAZARD, 3
+        return MOVE, 1
 
     def advance(self, action):
         """Apply one policy action and return its reward without copying the full map."""
@@ -184,16 +246,17 @@ class RescueEnvironment:
         self.steps += 1
         self.last_event = action.title()
         if action == "WAIT":
-            reward, energy = -1, 0.5
+            reward, energy = MOVE, 0.5
         elif action == "RESCUE":
             bit = self._victim_bit()
             energy = 2
-            if bit and not self.rescued_mask & bit:
-                self.rescued_mask |= bit
-                reward = 50
+            if bit:
+                victim = self.victims[bit.bit_length() - 1]
+                victim.status, victim.resolved_at = "Rescued", self.steps
+                reward = RESCUE_REWARD[victim.severity]
                 self.last_event = f"Victim {bit.bit_length()} rescued"
             else:
-                reward = -5
+                reward = INVALID_RESCUE
                 self.invalid_actions += 1
                 self.last_event = "No unrescued victim here"
         else:
@@ -201,14 +264,21 @@ class RescueEnvironment:
 
         self.energy_used += energy
         self.path.append(self.position)
+        for victim in self.victims:
+            if victim.status == "Waiting" and self.steps >= victim.deadline:
+                victim.status, victim.resolved_at = "Expired", self.steps
+                reward += EXPIRATION
+                self.last_event += f"; victim {victim.id} expired"
         if self.rescued_mask.bit_count() == self.spec.victim_count:
             self.terminated = True
-            reward += 100
+            reward += FULL_SUCCESS
             self.last_event = "Mission completed: all victims rescued"
         elif self.steps >= self.spec.limit:
             self.truncated = True
-            reward -= 25
+            reward += TIMEOUT
             self.last_event = "Mission time limit reached"
+        elif all(v.status != "Waiting" for v in self.victims):
+            self.terminated = True
         elif self.moving and self.steps % CHANGE_INTERVAL == 0:
             self._change_map()
         self.total_reward += reward

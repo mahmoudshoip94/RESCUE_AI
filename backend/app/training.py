@@ -9,7 +9,7 @@ from time import perf_counter
 from .agent import LEARNERS, STATE_VERSION, Ensemble, SarsaAgent, TransferAgent, encode, greedy, probability
 from .curriculum import Curriculum
 from .rescue import ADVANCED, RescuePolicy, Responders
-from .environment import ACTIONS, SCENARIOS, RescueEnvironment
+from .environment import SEVERITIES, ACTIONS, SCENARIOS, RescueEnvironment
 
 MODES = ("fixed", "random", "dynamic")
 DIFFICULTIES = tuple(s.name for s in SCENARIOS)
@@ -167,6 +167,13 @@ def summarize(rows):
     if not rows:
         return {"episodes": 0}
     result = {"episodes": len(rows), "success_rate": fmean(m["success"] for m in rows)}
+    result["victim_rescue_rate"] = fmean(m["victim_rescue_rate"] for m in rows)
+    result["partial_rate"] = fmean(m["outcome"] == "Partial rescue" for m in rows)
+    result["failure_rate"] = fmean(m["outcome"] == "Complete failure" for m in rows)
+    for severity in SEVERITIES:
+        totals = [m["severity_counts"][severity] for m in rows]
+        rescued, present = map(sum, zip(*totals))
+        result[severity.lower() + "_rescue_rate"] = rescued / present if present else None
     for label, field in (("reward", "total_reward"), ("steps", "steps"), ("energy_used", "energy_used"),
                          ("hazards", "hazards_encountered"), ("victims_rescued", "rescued_count"),
                          ("blocked_movements", "blocked_movements")):

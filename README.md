@@ -1,8 +1,10 @@
-# RESCUE_AI - Version 4, Phase 2
+# RESCUE_AI - Version 4, Phase 3
 
 Train one or two autonomous responders to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 
 [Development handoff](docs/V3_HANDOFF.md) · [Dashboard guide and screenshots](docs/V3_PHASE_4.md) · [Phase 3 results and setup](docs/V3_PHASE_3.md) · [Phase 2 training API and experiments](docs/V3_PHASE_2.md) · [Phase 1 engine](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
+
+Each action advances one mission tick, including each individual cooperative turn. Rescue on the deadline tick counts before expiration. A rescued victim retains their health at rescue. Full success requires every victim alive. Evaluation also reports partial rescues, failures and rescue rates for each severity.
 
 ## Run locally
 
@@ -20,7 +22,7 @@ python -m http.server 3000 --bind 127.0.0.1 --directory frontend
 
 Open http://127.0.0.1:3000 after both servers start. Use this exact origin for browser access to the API. Check http://127.0.0.1:8000/api/health for status `ok`. Stop each process with Ctrl+C.
 
-1. Open **Training**. Train All fits three learners and prepares a majority vote. Choose Cooperative for two robots. Choose Fixed to keep a level, Adaptive to start there, or Balanced to shuffle all four levels once per block. Map type is independent of this choice. Easy, Medium, Hard and Expert use 5x5, 8x8, 12x12 and 15x15 grids. Adaptive training checks the last 40 episodes at the current level. It promotes one level at 80% success and 0.85 mean normalized reward or higher, and demotes at 25% and 0.80 or lower. Reward is scaled between -10 times the step limit minus 25 and 50 times the victim count plus 100. Otherwise the level holds. Each change clears the window and takes effect in the next episode. Saved bundles can be loaded from the library.
+1. Open **Training**. Train All fits three learners and prepares a majority vote. Choose Cooperative for two robots. Choose Fixed to keep a level, Adaptive to start there, or Balanced to shuffle all four levels once per block. Map type is independent of this choice. Easy, Medium, Hard and Expert use 5x5, 8x8, 12x12 and 15x15 grids. Adaptive training checks the last 40 episodes at the current level. It promotes one level at 80% success and 0.85 mean normalized reward or higher, and demotes at 25% and 0.80 or lower. Reward normalization uses the possible hazard, expiration, timeout, rescue and completion rewards. Otherwise the level holds. Each change clears the window and takes effect in the next episode. Saved bundles can be loaded from the library.
 2. Open **Simulation**. Select a trained policy, difficulty and map type. Start, pause, resume or reset the shared mission. Dynamic deployment adapts after map changes.
 3. Open **Analytics**. Compare frozen policies on familiar and held-out layouts, inspect the controlled studies and export CSV or JSON.
 
@@ -38,7 +40,7 @@ Port 8000 is reserved in the onboarding environment. Use the saved cloud startup
 
 ## Learning model and limitations
 
-The three original algorithms train individually or together with a voting ensemble. Transfer Q, Hierarchical and Cooperative are separate training choices. Version 4 Phase 2 requires a compatible model bundle. Earlier files remain on disk and are rejected when loaded. Learned policies perform much better on familiar layouts than on unseen Hard and Expert maps.
+The three original algorithms train individually or together with a voting ensemble. Transfer Q, Hierarchical and Cooperative are separate training choices. Version 4 Phase 3 requires a compatible model bundle. Earlier files remain on disk and are rejected when loaded. Learned policies perform much better on familiar layouts than on unseen Hard and Expert maps.
 
 The latest completed bundle in `models/phase2/` loads on restart. Dynamic deployment memory is kept separately under its online subdirectory. The mission itself is transient. The baseline-v2 tag preserves the original implementation and tests.
 

@@ -287,7 +287,10 @@ function renderResults() {
             `<div class="bar"><span>${r.algorithm}</span><div><i style="width:${percent(r.success_rate)};background:${palette[r.algorithm] || colors.orange}"></i></div><b>${percent(r.success_rate)}</b></div>`,
         )
         .join("") +
-      table(rows, [["Policy", "algorithm"], ...stats, ["Training time", "training_seconds", seconds]]);
+      table(rows, [["Policy", "algorithm"], ...stats, ["Partial", "partial_rate", percent],
+        ["Failure", "failure_rate", percent], ["Victims rescued", "victim_rescue_rate", percent],
+        ...["Stable", "Serious", "Critical"].map(s => [s, s.toLowerCase() + "_rescue_rate", percent]),
+        ["Training time", "training_seconds", seconds]]);
   }
   if (comparisons.length)
     $("#results").innerHTML +=
