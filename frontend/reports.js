@@ -6,7 +6,7 @@ const palette = {
   Ensemble: colors.orange,
 };
 const fields = [
-  ["algorithm", "Algorithm", ["all", ...learners, "Hierarchical", "Cooperative", "Transfer Q"]],
+  ["algorithm", "Algorithm", ["all", "Responders", ...learners, "Hierarchical", "Cooperative", "Transfer Q"]],
   ["difficulty_mode", "Difficulty mode", ["balanced", "fixed", "adaptive"]],
   ["difficulty", "Difficulty / starting level", levels],
   ["map_type", "Map type", modes],
@@ -97,7 +97,7 @@ async function updateLibrary() {
     ? `${policyLabel(active.algorithm)} · #${statusData.model_id} · ${active.difficulty === "all" ? "Balanced" : title(active.difficulty_mode) + " " + active.difficulty} · ${title(active.map_type)}`
     : "No saved model. Train a policy first.";
   $("#loaded").textContent = summary;
-  $("#evalSource").textContent = summary + (active ? " · Frozen evaluation excludes online updates." : "");
+  $("#evalSource").textContent = summary;
   comparisons = [];
   renderResults();
 }
@@ -192,7 +192,7 @@ async function updateReports() {
     historyId = id;
     historyRows = [];
   }
-  const total = config ? config.episodes * (config.algorithm === "all" ? 3 : 1) : 0;
+  const total = config ? config.episodes * (config.algorithm === "all" ? 3 : config.algorithm === "Responders" ? 2 : 1) : 0;
   if (id && historyRows.length < total) {
     const data = await api("training/metrics?compact=1&offset=" + historyRows.length);
     if (data.model_id !== id) return;
@@ -284,12 +284,15 @@ function renderResults() {
       rows
         .map(
           (r) =>
-            `<div class="bar"><span>${r.algorithm}</span><div><i style="width:${percent(r.success_rate)};background:${palette[r.algorithm] || colors.orange}"></i></div><b>${percent(r.success_rate)}</b></div>`,
+            `<div class="bar"><span>${r.algorithm} ${r.evaluation}</span><div><i style="width:${percent(r.success_rate)};background:${palette[r.algorithm] || colors.orange}"></i></div><b>${percent(r.success_rate)}</b></div>`,
         )
         .join("") +
-      table(rows, [["Policy", "algorithm"], ...stats, ["Partial", "partial_rate", percent],
+      table(rows, [["Policy", "algorithm"], ["Mode", "evaluation"], ["Epsilon", "epsilon"], ...stats, ["Partial", "partial_rate", percent],
         ["Failure", "failure_rate", percent], ["Victims rescued", "victim_rescue_rate", percent],
         ...["Stable", "Serious", "Critical"].map(s => [s, s.toLowerCase() + "_rescue_rate", percent]),
+        ["Avg rescue tick", "average_rescue_time", number], ["Avg expired", "average_expired", number],
+        ["Updates/episode", "updates_per_episode", number], ["Change events", "events"],
+        ["Recovered", "recovered"], ["Ticks to next rescue", "recovery_steps", number],
         ["Training time", "training_seconds", seconds]]);
   }
   if (comparisons.length)
@@ -304,7 +307,7 @@ $("#evaluation").onsubmit = (e) => {
     const model_id = statusData.model_id;
     try {
       const { rows } = await api("comparison", {
-        model_id,
+        model_id, mode: $("#evalMode").value,
         scenario: $("#difficulty").value,
         map_type: $("#mode").value,
         episodes: Number($("#budget").value),

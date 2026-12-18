@@ -15,7 +15,7 @@ def sign(n):
 
 
 def local_key(env, target):
-    """Direction only, plus adjacent terrain. No search, scoring or route features."""
+    """Target offset plus immediately adjacent terrain and teammate occupancy."""
     r, c = env.position
     tr, tc = env.layout.victims[target]
     terrain = 0
@@ -23,13 +23,17 @@ def local_key(env, target):
         cell = r + dr, c + dc
         blocked = not env.spec.contains(cell) or cell in env.walls or cell in env.occupied
         terrain = 3 * terrain + (2 if blocked else int(cell in env.hazards))
-    return (sign(tr - r), sign(tc - c), terrain, *env.victim_key())
+    return (tr - r, tc - c, terrain)
 
 
 def goal_key(env):
     r, c = env.position
-    offsets = [(sign(x-r), sign(y-c)) for x, y in env.layout.victims]
-    return (*env.victim_key(), env.rescued_mask, *(n for offset in offsets for n in offset))
+    teammate = next(iter(env.occupied), env.position)
+    key = [*env.victim_key(), sign(teammate[0]-r), sign(teammate[1]-c)]
+    for v in env.victims:
+        # Relative distance and absolute time left complement fractional health.
+        key.extend((v.position[0]-r, v.position[1]-c, min(7, v.remaining(env.steps)//4)))
+    return tuple(key)
 
 
 def remaining(env):
@@ -38,7 +42,7 @@ def remaining(env):
 
 class RescuePolicy(Policy):
     """Each responder owns both a goal table and a primitive-action table."""
-    representation = "options-v2"
+    representation = "options-v3"
 
     def __init__(self, name, seed, alpha, gamma):
         if name not in ADVANCED:
@@ -85,6 +89,7 @@ class Responders:
         self.paths = [[cell] for cell in self.positions]
         self.energy = [0.] * policy.count
         self.rewards = [0.] * policy.count
+        self.rescues = [0] * policy.count
         self.collisions = [0] * policy.count
 
     def available(self, index):
@@ -148,6 +153,8 @@ class Responders:
         action = self.choose(self.policy.low[i], key, self.actions(i), epsilon)
         before = env.energy_used
         reward = env.advance(ACTIONS[action])
+        if action == 4 and env.victims[option.goal].status == "Rescued":
+            self.rescues[i] += 1
         self.positions[i] = env.position
         self.paths[i].append(env.position)
         self.energy[i] += env.energy_used - before
@@ -170,6 +177,6 @@ class Responders:
     def robots(self):
         return [{"position": list(p), "path": list(map(list, self.paths[i])),
                  "energy_used": self.energy[i], "reward": self.rewards[i],
-                 "collisions": self.collisions[i], "decisions": self.decisions[i],
+                 "rescues": self.rescues[i], "collisions": self.collisions[i], "decisions": self.decisions[i],
                  "target": self.options[i].goal if self.options[i] else None}
                 for i, p in enumerate(self.positions)]

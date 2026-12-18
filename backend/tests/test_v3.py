@@ -6,7 +6,7 @@ from itertools import permutations, pairwise
 import json
 import unittest
 
-from backend.app.environment import ACTIONS, RescueEnvironment
+from backend.app.environment import FULL_SUCCESS, RESCUE_REWARD, ACTIONS, RescueEnvironment
 from backend.app.maps import Difficulty, SCENARIOS, solvable
 
 
@@ -96,18 +96,19 @@ class EpisodeTests(unittest.TestCase):
             self.assertEqual(env.step(action)["reward"], reward)
         env.position = (1, 1)
         self.assertEqual(env.advance("RIGHT"), -10)
-        self.assertEqual(env.metrics(), {
+        self.assertLessEqual({
             "difficulty": "Easy", "steps": 5, "total_reward": -22, "energy_used": 7.5,
             "rescued_count": 0, "remaining_victims": 1, "hazards_encountered": 1,
             "blocked_movements": 1, "invalid_actions": 2, "success": False, "change_count": 0,
-        })
+        }.items(), {k: v for k, v in env.metrics().items() if k != "severity_counts"}.items())
 
     def test_last_step_success_takes_priority(self):
         env = RescueEnvironment()
         env.position = env.layout.victims[0]
+        env.victims[0].deadline = env.spec.limit
         env.steps = env.spec.limit - 1
         result = env.step("RESCUE")
-        self.assertEqual(result["reward"], 150)
+        self.assertEqual(result["reward"], FULL_SUCCESS + RESCUE_REWARD[env.victims[0].severity])
         self.assertTrue(result["terminated"])
         self.assertFalse(result["truncated"])
         self.assertEqual(env.energy_used, 2)
@@ -118,6 +119,7 @@ class EpisodeTests(unittest.TestCase):
 
     def test_timeout_only_once_and_no_battery(self):
         env = RescueEnvironment()
+        env.victims[0].deadline = env.spec.limit + 1
         for _ in range(env.spec.limit - 1):
             self.assertEqual(env.advance("RESCUE"), -5)
         self.assertEqual(env.advance("WAIT"), -26)

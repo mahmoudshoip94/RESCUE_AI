@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import permutations
 import random
 
 Cell = tuple[int, int]
@@ -94,6 +95,33 @@ def solvable(spec, position, walls, remaining, budget):
 @lru_cache(maxsize=256)
 def initial_rescue_ticks(spec, layout):
     return rescue_ticks(spec, layout.start, layout.walls, layout.victims, spec.limit)
+
+
+@lru_cache(maxsize=64)
+def benchmark_deadline(spec, layout, severities, deadlines):
+    """Select one deadline separating two feasible visit orders on a fixed map."""
+    if spec not in SCENARIOS or len(layout.victims) < 2:
+        return None
+    cells = (layout.start, *layout.victims)
+    distances = {(a, b): rescue_ticks(spec, a, layout.walls, (b,), spec.limit)
+                 for a in cells for b in layout.victims if a != b}
+    arrivals = []
+    for order in permutations(range(len(layout.victims))):
+        elapsed, position = 0, layout.start
+        times = [0] * len(order)
+        for i in order:
+            target = layout.victims[i]
+            elapsed += distances[position, target]
+            times[i], position = elapsed, target
+        if elapsed <= spec.limit:
+            arrivals.append(times)
+    feasible = [times for times in arrivals if all(t <= d for t, d in zip(times, deadlines))]
+    for i in sorted(range(len(deadlines)), key=severities.__getitem__, reverse=True):
+        earliest = min(times[i] for times in feasible)
+        latest = max(times[i] for times in arrivals)
+        if earliest < latest:
+            return i, (earliest + latest) // 2
+    return None
 
 
 def valid_layout(spec, layout):

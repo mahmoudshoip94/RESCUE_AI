@@ -15,10 +15,11 @@ from .rescue import RescuePolicy, Responders
 
 
 class Deployment:
-    def __init__(self, env, policy, seed=None, *, directory=None, model_id=None, online=True):
+    def __init__(self, env, policy, seed=None, *, directory=None, model_id=None, online=None, epsilon=None):
         self.env, self.base = env, policy
         self.rng = random.Random(seed)
-        self.online = online and env.map_type == "dynamic"
+        self.online = env.map_type == "dynamic" if online is None else online
+        self.epsilon = (.08 if self.online else 0.) if epsilon is None else epsilon
         self.events = []
         self.updates = 0
         self.seconds = 0.
@@ -31,7 +32,7 @@ class Deployment:
             self.team = Responders(env, self.memory, self.rng)
         if self.online and directory is not None:
             # Phase 3 single-table overlays cannot represent the voting policy.
-            self.file = directory / "online" / f"{model_id}-{policy.name}-v2.json.gz"
+            self.file = directory / "online" / f"{model_id}-{policy.name}-v4.json.gz"
             if self.file.exists():
                 try:
                     with gzip.open(self.file, "rt") as stream:
@@ -74,8 +75,8 @@ class Deployment:
         env = self.env
         changes = len(env.changes)
         rescues = env.rescued_mask
-        adapting = self.online and bool(changes)
-        epsilon = .08 if adapting else 0.
+        adapting = self.online
+        epsilon = self.epsilon
         start = perf_counter()
         if self.team:
             action, reward = self.team.step(epsilon, adapting)
@@ -102,8 +103,11 @@ class Deployment:
             for event in self.events:
                 if event["recovery_steps"] is None:
                     event["recovery_steps"] = env.steps - event["step"]
-        if len(env.changes) > changes:
-            self.events.append(dict(step=env.steps, changes=env.changes[changes:], recovery_steps=None))
+        events = env.changes[changes:] + [
+            dict(kind="expiration", victim=v.id) for v in env.victims
+            if v.status == "Expired" and v.resolved_at == env.steps]
+        if events:
+            self.events.append(dict(step=env.steps, changes=events, recovery_steps=None))
         if env.done:
             self.save()
         return action, reward
@@ -111,4 +115,4 @@ class Deployment:
     def snapshot(self):
         return dict(self.env.snapshot(), algorithm=self.base.name, model_id=self.model_id,
                     robots=self.team.robots() if self.team else None,
-                    adaptation=dict(events=self.events, updates=self.updates, seconds=self.seconds))
+                    online=self.online, adaptation=dict(events=self.events, updates=self.updates, seconds=self.seconds))

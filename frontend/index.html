@@ -41,6 +41,7 @@
                 <label>Active policy<select id="policy"></select></label>
                 <label>Difficulty<select id="level"></select></label>
                 <label>Map type<select id="map"></select></label>
+                <label>Deployment<select id="deploymentMode"><option value="auto">Online on dynamic maps</option><option value="online">Online policy</option><option value="fixed">Fixed policy</option></select></label>
                 <div>
                   <label>Playback speed</label>
                   <div id="speed" class="segments"></div>
@@ -135,6 +136,7 @@
         <div class="stack">
           <article class="pad">
             <form id="evaluation">
+              <label>Evaluation mode<select id="evalMode"><option value="Frozen">Fixed policy</option><option value="Paired">Fixed vs online (matched exploration)</option></select></label>
               <label>Difficulty<select id="difficulty"></select></label
               ><label>Map type<select id="mode"></select></label
               ><label
@@ -151,7 +153,7 @@
           </article>
           <article>
             <h2>
-              <i data-i="bars"></i>Frozen policies<button id="csv" disabled>CSV</button
+              <i data-i="bars"></i>Policy comparison<button id="csv" disabled>CSV</button
               ><button id="json" disabled>JSON</button>
             </h2>
             <div id="results" class="pad">Run an evaluation to compare the loaded policies.</div>

@@ -197,7 +197,7 @@ function display(m, action) {
   $("#fleet").innerHTML = bots
     .map(
       (r, i) =>
-        `<div class="robot">${icon("bot", i ? "purple" : "blue")}<div><b>Robot R${i + 1}</b><span class="sub">${r.path ? r.path.length - 1 : r.decisions} steps · ${number(r.energy_used)} energy</span></div><code>${number(r.reward)} pts</code></div>`,
+        `<div class="robot">${icon("bot", i ? "purple" : "blue")}<div><b>Robot R${i + 1}</b><span class="sub">${r.path ? r.path.length - 1 : r.decisions} steps · ${number(r.energy_used)} energy${r.rescues == null ? "" : " | " + r.rescues + " rescued | " + r.collisions + " collisions"}</span></div><code>${number(r.reward)} pts</code></div>`,
     )
     .join("");
   $("#key").innerHTML = [
@@ -232,6 +232,7 @@ async function resetMission() {
   controls();
   try {
     const result = await api("mission/reset", {
+      online: ({online: true, fixed: false})[$("#deploymentMode").value],
       scenario: $("#level").value,
       map_type: $("#map").value,
       algorithm: $("#policy").value,
@@ -318,6 +319,7 @@ async function sync() {
       if (restore) {
         $("#level").value = saved.difficulty;
         $("#map").value = saved.map_type;
+        if (saved.algorithm) $("#deploymentMode").value = saved.online ? "online" : "fixed";
         display(saved);
       } else if (!training()) await resetMission();
     }

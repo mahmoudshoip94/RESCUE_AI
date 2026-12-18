@@ -18,7 +18,7 @@ from .environment import ACTIONS, SCENARIOS
 from .training import Cancelled, Config, make_agent, train
 
 STORE = Path(__file__).resolve().parents[2] / "models" / "phase2"
-FORMAT = {"schema": 3, "environment": "v4-phase3", "state": STATE_VERSION,
+FORMAT = {"schema": 4, "environment": "v4-phase4", "state": STATE_VERSION,
           "actions": list(ACTIONS), "difficulties": [asdict(s) for s in SCENARIOS]}
 
 
@@ -50,7 +50,7 @@ def unpack(agent, model):
         base = 9 if agent.representation == STATE_VERSION else 4
         lengths = {base + 1 + s.victim_count for s in SCENARIOS}
         if isinstance(agent, RescuePolicy):
-            lengths = {(2 + 3 * s.victim_count if index < agent.count else 4 + s.victim_count) for s in SCENARIOS}
+            lengths = {(3 + 4 * s.victim_count if index < agent.count else 3) for s in SCENARIOS}
         for key, values in rows:
             if (len(key) not in lengths or any(type(i) is not int for i in key)
                     or len(values) != len(ACTIONS)

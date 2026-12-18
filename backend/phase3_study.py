@@ -75,8 +75,8 @@ def fit(name, seed, mode="random", adaptive=False):
     return policy, layouts, dict(episodes=curve, changes=curriculum.transitions, interactions=used)
 
 
-def run_episode(env, policy, seed, online=False):
-    session = Deployment(env, policy, seed, online=online)
+def run_episode(env, policy, seed, online=False, epsilon=None):
+    session = Deployment(env, policy, seed, online=online, epsilon=epsilon)
     while not env.done:
         session.step()
     return dict(env.metrics(), seed=seed, events=session.events, updates=session.updates,
@@ -134,7 +134,7 @@ def experiment(seed):
             assert env.layout not in layouts
             pair = []
             for online in (False, True):
-                row = run_episode(deepcopy(env), arms["Transfer Q"], code, online)
+                row = run_episode(deepcopy(env), arms["Transfer Q"], code, online, epsilon=.08)
                 pair.append(row["events"][0]["changes"])
                 tests.append(dict(arm="online" if online else "frozen", map_type="intervention", **row))
             assert pair[0] == pair[1]

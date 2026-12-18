@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import random
 
-from .maps import Difficulty, MOVES, SCENARIOS, fixed_layout, generate, initial_rescue_ticks, solvable
+from .maps import Difficulty, MOVES, SCENARIOS, benchmark_deadline, fixed_layout, generate, initial_rescue_ticks, solvable
 
 ACTIONS = ("UP", "DOWN", "LEFT", "RIGHT", "RESCUE", "WAIT")
 BASE = SCENARIOS[0].spawn
@@ -89,6 +89,12 @@ class RescueEnvironment:
             slack = (spec.limit - earliest) * (3 - rank) // 4
             deadline = earliest + slack + attributes.randrange(1 + spec.limit // 12)
             self.victims.append(Victim(i + 1, cell, SEVERITIES[rank], deadline))
+        if self.map_type == "fixed":
+            bound = benchmark_deadline(spec, layout, tuple(SEVERITIES.index(v.severity) for v in self.victims),
+                                       tuple(v.deadline for v in self.victims))
+            if bound:
+                i, deadline = bound
+                self.victims[i].deadline = min(self.victims[i].deadline, deadline)
         self.steps = self.blocked = self.invalid_actions = self.hazard_visits = 0
         self.total_reward = self.energy_used = 0.0
         self.terminated = self.truncated = False
@@ -187,6 +193,7 @@ class RescueEnvironment:
             group = [v for v in self.victims if v.severity == severity]
             counts[severity] = (sum(v.status == "Rescued" for v in group), len(group))
         return {
+            "rescue_tick_sum": sum(v.resolved_at for v in self.victims if v.status == "Rescued"),
             "outcome": outcome, "victim_rescue_rate": rescued / len(self.victims),
             "severity_counts": counts, "expired_count": sum(v.status == "Expired" for v in self.victims),
             "difficulty": self.spec.name, "steps": self.steps,

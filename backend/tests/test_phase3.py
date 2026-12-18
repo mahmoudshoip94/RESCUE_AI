@@ -9,7 +9,7 @@ from unittest.mock import patch
 from backend.app.agent import Ensemble, LEARNERS, QLearningAgent
 from backend.app.curriculum import Curriculum
 from backend.app.deployment import Deployment
-from backend.app.environment import ACTIONS, MOVES, RescueEnvironment
+from backend.app.environment import FULL_SUCCESS, RESCUE_REWARD, ACTIONS, MOVES, RescueEnvironment
 from backend.app.jobs import TrainingJobs
 from backend.app.rescue import Option, RescuePolicy, Responders, goal_key, local_key
 from backend.app.training import Config, evaluate, train
@@ -54,6 +54,7 @@ class ResponderTests(unittest.TestCase):
         self.assertEqual(team.options[0].goal, 1)
         team.step(learn=True)
         self.assertEqual(policy.low[0].values(low)[5], 1)
+        policy.high[0].q_values[goal_key(env)][1] = 6
         team._finish(0, True)
         # Two waits followed by a discounted option bootstrap.
         self.assertEqual(policy.high[0].values(key)[1], -1 - .5 + .25 * 6)
@@ -65,9 +66,10 @@ class ResponderTests(unittest.TestCase):
         team = Responders(env, policy, random.Random(2))
         high, low = goal_key(env), local_key(env, 0)
         policy.low[0].q_values[low][4] = 1
-        self.assertEqual(team.step(learn=True), ("RESCUE", 150))
-        self.assertEqual(policy.high[0].values(high)[0], 150)
-        self.assertEqual(policy.low[0].values(low)[4], 150)
+        expected = FULL_SUCCESS + RESCUE_REWARD[env.victims[0].severity]
+        self.assertEqual(team.step(learn=True), ("RESCUE", expected))
+        self.assertEqual(policy.high[0].values(high)[0], expected)
+        self.assertEqual(policy.low[0].values(low)[4], expected)
         self.assertIsNone(team.options[0])
 
     def test_alternation_collision_reservations_and_energy(self):
@@ -93,7 +95,7 @@ class ResponderTests(unittest.TestCase):
         team = Responders(env, policy, random.Random(4))
         team.positions[0] = env.layout.victims[0]
         with patch.object(team, "choose", side_effect=[0, 4]):
-            self.assertEqual(team.step(learn=True)[1], 50)
+            self.assertEqual(team.step(learn=True)[1], RESCUE_REWARD[env.victims[0].severity])
         self.assertEqual(team.available(1), [1])
         self.assertNotIn(4, env.allowed_actions())
         self.assertEqual(env.metrics()["remaining_victims"], 1)
@@ -169,12 +171,12 @@ class AdaptationTests(unittest.TestCase):
             agent = QLearningAgent()
             env = Intervention(1, 18, map_type="dynamic")
             session = Deployment(env, agent, 2, **kwargs)
-            session.step()
-            self.assertEqual(session.updates, 0)
-            self.assertEqual(session.events[0]["step"], 1)
             _, reward = session.step()
             self.assertEqual(session.updates, 1)
+            self.assertEqual(session.events[0]["step"], 1)
             self.assertAlmostEqual(sum(next(iter(session.memory.q_values.values()))), .25 * reward)
+            session.step()
+            self.assertEqual(session.updates, 2)
             self.assertFalse(agent.q_values)
             session.save()
             other = Deployment(Intervention(1, 18, map_type="dynamic"), agent, 2, **kwargs)

@@ -3,7 +3,8 @@ import csv
 from pathlib import Path
 
 from .environment import SCENARIOS, RescueEnvironment
-from .training import evaluate, validate_budget
+from .training import summarize, validate_budget
+from .deployment import Deployment
 
 
 def studies():
@@ -16,7 +17,9 @@ def geometry(env):
     return env.layout.start, frozenset(env.layout.victims), env.layout.walls, env.layout.hazards
 
 
-def comparison(jobs, model_id, index, map_type, episodes, seed=9000):
+def comparison(jobs, model_id, index, map_type, episodes, seed=9000, mode="Frozen"):
+    if mode not in ("Frozen", "Paired"):
+        raise ValueError("Unknown evaluation mode")
     validate_budget(episodes, seed, 100)
     with jobs.lock:
         jobs._require_idle()
@@ -49,13 +52,31 @@ def comparison(jobs, model_id, index, map_type, episodes, seed=9000):
             raise ValueError("Could not isolate held-out maps")
     rows = []
     for name, agent in models.items():
-        result = evaluate(agent, episodes, seed, [index], map_type)["results"][0]
         members = [a.name for a in getattr(agent, "members", (agent,))]
         familiar = map_type == config.map_type == "fixed" and seen.issuperset(members)
         # A generated training layout may also match the fixed benchmark by chance.
         overlap = map_type == "fixed" and geometry(RescueEnvironment(index)) in trained
         group = "Familiar" if familiar else "Shared layout" if overlap else "Held-out"
-        rows.append(dict(model_id=model_id, algorithm=name, evaluation="Frozen", group=group,
-                         seed=seed, training_seconds=sum(duration[m] for m in members),
-                         **{k: v for k, v in result.items() if not isinstance(v, dict)}))
+        epsilon = .08 if mode == "Paired" else 0.
+        for online in ([False, True] if mode == "Paired" else [False]):
+            outcomes = []
+            updates = events = recovered = recovery_ticks = 0
+            for episode in range(episodes):
+                episode_seed = seed + index * 100_000 + episode
+                env = RescueEnvironment(index, episode_seed, map_type=map_type)
+                session = Deployment(env, agent, episode_seed + 2**40, online=online, epsilon=epsilon)
+                while not env.done:
+                    session.step()
+                outcomes.append(env.metrics())
+                updates += session.updates
+                events += len(session.events)
+                for event in session.events:
+                    if event["recovery_steps"] is not None:
+                        recovered += 1
+                        recovery_ticks += event["recovery_steps"]
+            rows.append(dict(model_id=model_id, algorithm=name, evaluation="Online" if online else "Frozen",
+                             scenario=difficulty, map_type=map_type, group=group, seed=seed, epsilon=epsilon,
+                             training_seconds=sum(duration[m] for m in members), updates_per_episode=updates/episodes,
+                             events=events, recovered=recovered, recovery_steps=recovery_ticks/recovered if recovered else None,
+                             **summarize(outcomes)))
     return rows

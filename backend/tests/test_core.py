@@ -3,7 +3,7 @@ import copy
 import unittest
 
 from backend.app.agent import QLearningAgent, evaluate_agent, train_agent
-from backend.app.environment import BASE, SCENARIOS, RescueEnvironment
+from backend.app.environment import FULL_SUCCESS, RESCUE_REWARD, BASE, SCENARIOS, RescueEnvironment
 
 
 class FixedRandom:
@@ -60,7 +60,7 @@ class EnvironmentTests(unittest.TestCase):
         env = RescueEnvironment(1, seed=1)
         env.position = env.layout.victims[0]
         first = env.step("RESCUE")
-        self.assertEqual(first["reward"], 50)
+        self.assertEqual(first["reward"], RESCUE_REWARD[env.victims[0].severity])
         self.assertEqual(first["mission"]["rescued_count"], 1)
         second = env.step("RESCUE")
         self.assertEqual(second["reward"], -5)
@@ -81,18 +81,20 @@ class EnvironmentTests(unittest.TestCase):
         self.assertTrue(final["terminated"])
         self.assertFalse(final["truncated"])
         self.assertTrue(final["mission"]["success"])
-        self.assertEqual(final["reward"], 150)
+        self.assertEqual(final["reward"], FULL_SUCCESS + RESCUE_REWARD[env.victims[1].severity])
         with self.assertRaises(RuntimeError):
             env.step("WAIT")
 
     def test_unlimited_energy_and_time_termination(self):
         env = RescueEnvironment(seed=1)
+        env.victims[0].deadline = env.spec.limit + 1
         for _ in range(25):
             env.advance("RESCUE")
         self.assertFalse(env.done)
         self.assertEqual(env.energy_used, 50)
 
         timed = RescueEnvironment(seed=1)
+        timed.victims[0].deadline = timed.spec.limit + 1
         timed.steps = timed.spec.limit - 1
         result = timed.step("WAIT")
         self.assertFalse(result["terminated"])

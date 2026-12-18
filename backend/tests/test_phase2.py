@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from backend.app import __main__ as api
 from backend.app.agent import (LEARNERS, Ensemble, ExpectedSarsaAgent, QLearningAgent,
                                SarsaAgent, encode)
-from backend.app.environment import RescueEnvironment
+from backend.app.environment import FULL_SUCCESS, RESCUE_REWARD, RescueEnvironment
 from backend.app.jobs import TrainingJobs, bundle, restore
 from backend.app.training import Config, evaluate, learn_episode, train
 
@@ -54,6 +54,7 @@ class ControlTests(unittest.TestCase):
             for success in (True, False):
                 env = RescueEnvironment()
                 env.steps = env.spec.limit - 1
+                env.victims[0].deadline = env.spec.limit + 1
                 if success:
                     env.position = env.layout.victims[0]
                 state = encode(env)
@@ -61,7 +62,7 @@ class ControlTests(unittest.TestCase):
                 with patch.object(agent, "select_action", return_value=4 if success else 5), \
                         patch.object(agent, "bootstrap", side_effect=AssertionError):
                     learn_episode(agent, env, 0, lambda: False)
-                self.assertEqual(agent.values(state)[4 if success else 5], 150 if success else -26)
+                self.assertEqual(agent.values(state)[4 if success else 5], (RESCUE_REWARD[env.victims[0].severity] + FULL_SUCCESS) if success else -26)
 
     def test_compact_key_and_full_observation(self):
         env = RescueEnvironment()

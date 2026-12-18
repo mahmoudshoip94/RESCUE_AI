@@ -129,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/comparison":
                 rows = comparison(jobs, payload.get("model_id"), scenario_id(payload.get("scenario")),
-                                  payload.get("map_type"), payload.get("episodes"))
+                                  payload.get("map_type"), payload.get("episodes"), mode=payload.get("mode", "Frozen"))
                 self._send_json(200, {"rows": rows})
             elif path == "/api/agent/train":
                 with mission_lock:
@@ -177,7 +177,10 @@ class Handler(BaseHTTPRequestHandler):
                 policy, model_id, _ = jobs.selection(payload["algorithm"])
                 if payload.get("model_id", model_id) != model_id:
                     raise RuntimeError("Model changed. Reload the dashboard")
-                session = Deployment(mission, policy, mission.seed, directory=jobs.directory, model_id=model_id)
+                online = payload.get("online")
+                if online is not None and type(online) is not bool:
+                    raise ValueError("online must be a boolean")
+                session = Deployment(mission, policy, mission.seed, online=online, directory=jobs.directory, model_id=model_id)
             active_mission, deployment = mission, session
             snapshot = (session or mission).snapshot()
         self._send_json(201, {"mission": snapshot})

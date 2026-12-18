@@ -46,7 +46,7 @@ class Config:
         if (self.difficulty_mode == "balanced") != (self.difficulty == "all"):
             raise ValueError("Balanced training uses all difficulties; fixed and adaptive require a named level")
         validate_budget(self.episodes, self.seed, 20_000)
-        if self.algorithm not in (*LEARNERS, *ADVANCED, TransferAgent.name, "all"):
+        if self.algorithm not in (*LEARNERS, *ADVANCED, TransferAgent.name, "all", "Responders"):
             raise ValueError("Unknown algorithm")
         if self.difficulty not in (*DIFFICULTIES, "all") or self.map_type not in MODES:
             raise ValueError("Invalid difficulty or map_type")
@@ -57,6 +57,8 @@ class Config:
 
     @property
     def algorithms(self):
+        if self.algorithm == "Responders":
+            return list(ADVANCED)
         return list(LEARNERS) if self.algorithm == "all" else [self.algorithm]
 
 
@@ -170,6 +172,9 @@ def summarize(rows):
     result["victim_rescue_rate"] = fmean(m["victim_rescue_rate"] for m in rows)
     result["partial_rate"] = fmean(m["outcome"] == "Partial rescue" for m in rows)
     result["failure_rate"] = fmean(m["outcome"] == "Complete failure" for m in rows)
+    rescued = sum(m["rescued_count"] for m in rows)
+    result["average_rescue_time"] = sum(m["rescue_tick_sum"] for m in rows) / rescued if rescued else None
+    result["average_expired"] = fmean(m["expired_count"] for m in rows)
     for severity in SEVERITIES:
         totals = [m["severity_counts"][severity] for m in rows]
         rescued, present = map(sum, zip(*totals))
