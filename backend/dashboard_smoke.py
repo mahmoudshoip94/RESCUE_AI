@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from .app import __main__ as api, calibration
+from .app import __main__ as api
 from .app.jobs import TrainingJobs
 
 
@@ -47,16 +47,6 @@ def run(page, url, output):
     assert page.locator("canvas").count() == 1
     assert not any(text.lower() in {"up", "down", "left", "right", "rescue", "wait"}
                    for text in page.locator("#simulation button").all_text_contents())
-    page.click("#mic")
-    page.wait_for_selector("#voice")
-    assert "Calibration required" in page.inner_text("#calibration")
-    assert page.is_disabled("#listen")
-    page.click("#record")
-    page.wait_for_function("document.querySelector('#record').disabled === false")
-    assert page.inner_text("#voice-feedback") and "saved" not in page.inner_text("#voice-feedback")
-    page.click("#voice .close")
-    print("Missing model, uncalibrated voice and microphone failure passed", flush=True)
-
     def visit(name):
         page.click(f'nav a[href="#{name}"]')
 
@@ -82,7 +72,7 @@ def run(page, url, output):
 
     def train(name, episodes):
         page.select_option("[name=algorithm]", name)
-        page.select_option("[name=difficulty]", "all")
+        page.select_option("[name=difficulty_mode]", "balanced")
         page.fill("[name=episodes]", str(episodes))
         page.click("#train")
         page.wait_for_selector("#cancel", state="hidden", timeout=60000)
@@ -210,8 +200,7 @@ def main():
             ThreadingHTTPServer(("127.0.0.1", 0), partial(Frontend, directory="frontend")) as ui:
         url = f"http://127.0.0.1:{ui.server_port}"
         ui.api_port = backend.server_port
-        with patch.multiple(api, jobs=TrainingJobs(temp), FRONTEND_ORIGIN=url), \
-                patch.object(calibration, "ROOT", Path(temp) / "human"):
+        with patch.multiple(api, jobs=TrainingJobs(temp), FRONTEND_ORIGIN=url):
             for server in (backend, ui):
                 Thread(target=server.serve_forever, daemon=True).start()
             browser = pw.chromium.launch(executable_path=shutil.which("chromium"))

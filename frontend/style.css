@@ -71,8 +71,7 @@ button,
 h2 > svg,
 .flat:hover,
 a.active,
-a:hover,
-summary:hover {
+a:hover {
   color: var(--accent);
 }
 .brand svg {
@@ -152,7 +151,6 @@ h1 {
 #notice {
   color: var(--amber);
 }
-.title button,
 h2 button:first-of-type,
 h2 small {
   margin-left: auto;
@@ -245,8 +243,7 @@ select {
   background-repeat: no-repeat;
 }
 button,
-select,
-summary {
+select {
   cursor: pointer;
 }
 button {
@@ -437,8 +434,7 @@ time {
   color: #8292a8;
 }
 #error,
-#notice,
-#voice-feedback:not(:empty) {
+#notice {
   padding: 11px 14px;
   background: #f88a3612;
   border-radius: 8px;
@@ -487,8 +483,7 @@ progress::-moz-progress-bar {
 }
 #transitions:not(:empty),
 #loaded,
-#evalSource,
-details p {
+#evalSource {
   margin-top: 12px;
 }
 #transitions {
@@ -589,16 +584,6 @@ dialog::backdrop {
 .close {
   font-size: 24px;
 }
-details .line,
-details button {
-  margin: 14px 0;
-}
-details button {
-  width: 100%;
-}
-summary {
-  font-weight: bold;
-}
 @media (max-width: 1150px) {
   .operations,
   .training {
@@ -677,14 +662,6 @@ summary {
     gap: 8px;
     margin: 16px 0;
   }
-  .title button {
-    font-size: 12px;
-    padding: 0 9px;
-  }
-  #mic {
-    font-size: 0;
-    gap: 0;
-  }
   .training,
   .operations,
   .instruments {
@@ -757,7 +734,6 @@ summary {
   margin: 0;
   font-size: 13px;
 }
-#mic svg,
 h2 > svg {
   color: var(--accent) !important;
 }

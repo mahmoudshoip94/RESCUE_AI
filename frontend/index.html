@@ -8,7 +8,6 @@
     <script defer src="grid.js"></script>
     <script defer src="script.js"></script>
     <script defer src="reports.js"></script>
-    <script defer src="voice.js"></script>
   </head>
   <body>
     <header>
@@ -32,8 +31,7 @@
       <section id="simulation">
         <div class="title">
           <h1>Mission control</h1>
-          <span class="badge" id="state">Standby</span
-          ><button id="mic" aria-label="Voice control"><i data-i="mic"></i>Voice control</button>
+          <span class="badge" id="state">Standby</span>
         </div>
         <div class="operations">
           <div class="stack controls">
@@ -161,37 +159,6 @@
         </div>
       </section>
     </main>
-    <dialog id="voice">
-      <h2><i data-i="mic"></i>Voice control<button class="flat close" aria-label="Close">×</button></h2>
-      <div class="pad stack">
-        <div id="calibration"></div>
-        <button id="listen" class="primary" disabled>Listen for a command</button>
-        <p>
-          Say Start, Stop, Reset or Status. Stop pauses the mission. Recognition runs locally using MFCC and
-          GMM-HMM.
-        </p>
-        <div id="voice-feedback" role="status"></div>
-        <details open>
-          <summary>Human voice calibration</summary>
-          <p>
-            Record each word three times for training and once more for testing. For Unknown, say an unrelated
-            word. Use your own voice. WAV files stay on the server in voice_data/human.
-          </p>
-          <div class="line">
-            <label
-              >Set<select id="split">
-                <option value="train">Training</option>
-                <option value="test">Test</option>
-              </select></label
-            ><label>Command<select id="word"></select></label>
-          </div>
-          <button id="record"><i data-i="mic"></i>Record sample · 2s</button>
-          <div id="counts"></div>
-          <button id="calibrate" disabled>Confirm human speech &amp; evaluate</button>
-          <p id="report"></p>
-        </details>
-      </div>
-    </dialog>
     <dialog id="archive">
       <h2><i data-i="book"></i>Controlled studies<button class="flat close" aria-label="Close">×</button></h2>
       <div class="pad stack">

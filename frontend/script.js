@@ -6,7 +6,6 @@ const paths = {
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   chip: "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
   bars: "M3 21h18M5 17v-6m6 6V3m6 14V7",
-  mic: "M9 5a3 3 0 016 0v7a3 3 0 01-6 0z M5 10v2a7 7 0 0014 0v-2m-7 9v3m-3 0h6",
   settings: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z",
   reset: "M3 4v6h6M3 10a9 9 0 119 11 9 9 0 01-8-5",
   box: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5m-9 5v10M8 5l9 5",
@@ -32,7 +31,8 @@ function icon(name, color = "currentColor") {
   return `<svg aria-hidden="true" style="color:${colors[color] || color}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
 }
 $$("[data-i]").forEach((el) => (el.outerHTML = icon(el.dataset.i)));
-const levels = ["Easy", "Medium", "Hard", "Expert"],
+let scenarios = [];
+const levels = [],
   modes = ["fixed", "random", "dynamic"];
 const title = (s) => s[0].toUpperCase() + s.slice(1);
 const policyLabel = (name) => (name === "all" ? "Train All" : name === "Ensemble" ? "Ensemble · vote" : name);
@@ -67,12 +67,11 @@ function error(message = "") {
 async function api(route, payload) {
   let response;
   try {
-    const audio = payload instanceof Blob;
     response = await fetch(API_BASE + "/api/" + route, {
       method: payload ? "POST" : "GET",
       cache: "no-store",
-      headers: payload ? { "Content-Type": audio ? "audio/wav" : "application/json" } : {},
-      body: audio ? payload : JSON.stringify(payload),
+      headers: payload ? { "Content-Type": "application/json" } : {},
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(route === "comparison" ? 120000 : 20000),
     });
   } catch (e) {
@@ -106,7 +105,10 @@ function navigate() {
 }
 window.onhashchange = navigate;
 $$(".close").forEach((el) => (el.onclick = () => el.closest("dialog").close()));
-options($("#level"), levels, title, "Hard");
+function levelLabel(name) {
+  const spec = scenarios.find((s) => s.name === name);
+  return spec ? name + " (" + spec.dimensions.join(" x ") + ")" : name;
+}
 options($("#map"), modes);
 for (const rate of [0.5, 1, 2, 4]) {
   const button = document.createElement("button");
@@ -150,7 +152,6 @@ function controls() {
         : "";
   $("#notice").hidden = !notice;
   $("#notice").textContent = notice;
-  $("#mic").disabled = !online;
   if (statusData) reportControls();
   else $$("#settings button,#evaluation button,#load").forEach((b) => (b.disabled = true));
 }
@@ -288,7 +289,14 @@ async function sync() {
   try {
     const data = await api("training");
     const reconnect = !online || data.instance_id !== statusData?.instance_id;
-    if (reconnect) error();
+    if (reconnect) {
+      scenarios = (await api("scenarios")).scenarios;
+      levels.splice(0, levels.length, ...scenarios.map((s) => s.name));
+      options($("#level"), levels, levelLabel, $("#level").value || "Hard");
+      options($("#difficulty"), levels, levelLabel);
+      options($('[name="difficulty"]'), levels, levelLabel);
+      error();
+    }
     online = true;
     const changed = data.model_id !== statusData?.model_id;
     const finished = training() && !["running", "cancelling"].includes(data.job.status);

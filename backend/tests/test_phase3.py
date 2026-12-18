@@ -1,15 +1,11 @@
 import copy
-from io import BytesIO
 from pathlib import Path
 import random
 import tempfile
 import unittest
 from unittest.mock import patch
-import wave
 
-import numpy as np
 
-from backend.app import voice
 from backend.app.agent import Ensemble, LEARNERS, QLearningAgent
 from backend.app.curriculum import Curriculum
 from backend.app.deployment import Deployment
@@ -217,37 +213,3 @@ class AdaptationTests(unittest.TestCase):
         self.assertEqual(frozen["events"][0]["changes"], online["events"][0]["changes"])
         self.assertEqual(frozen["updates"], 0)
         self.assertGreater(online["updates"], 0)
-
-
-class VoiceTests(unittest.TestCase):
-    @staticmethod
-    def samples(frequency):
-        t = np.arange(5600) / 16000
-        waveform = .5 * np.sin(2*np.pi*(frequency*t + frequency*t**2))
-        buf = BytesIO()
-        with wave.open(buf, "wb") as stream:
-            stream.setparams((1, 2, 16000, 0, "NONE", "PCM"))
-            stream.writeframes((waveform*32767).astype("<i2").tobytes())
-        return buf.getvalue()
-
-    def test_mfcc_mixture_and_viterbi(self):
-        x = voice.mfcc(self.samples(300))
-        self.assertEqual(x.shape[1], 13)
-        model = voice.fit_word([x, x, x])
-        self.assertEqual(model[0].shape, (5, 2, 13))
-        self.assertTrue(np.allclose(model[2].sum(axis=1), 1))
-        score, path = voice.viterbi(x, model)
-        self.assertTrue(np.isfinite(score))
-        self.assertEqual(set(path), set(range(5)))
-        self.assertTrue(np.all(np.diff(path) >= 0))
-
-    def test_four_classes_rejection_and_no_motion_vocabulary(self):
-        self.assertEqual(voice.COMMANDS, ("start", "stop", "reset", "status"))
-        samples = {word: [self.samples(freq + offset) for offset in (-1, 0, 1)]
-                   for word, freq in zip(voice.COMMANDS, (200, 600, 1200, 2000))}
-        model = voice.fit(samples)
-        for word, freq in zip(voice.COMMANDS, (200, 600, 1200, 2000)):
-            self.assertEqual(voice.recognize(self.samples(freq+.5), model)["command"], word)
-        self.assertIsNone(voice.recognize(self.samples(0), model)["command"])
-        model["floor"] = 1e6
-        self.assertIsNone(voice.recognize(self.samples(200), model)["command"])

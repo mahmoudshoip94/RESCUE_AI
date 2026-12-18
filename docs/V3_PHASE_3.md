@@ -1,5 +1,7 @@
 # V3 Phase 3 — Integrated rescue system
 
+Historical V3 reference, with obsolete component instructions removed. Recorded verification counts predate Version 4; no checks were rerun for Phase 1.
+
 Local Phase 2 checkpoint `f11d0740cd09f07291c165389c4ed63dcfd6c546` on version-3. All 44 prior tests passed before the checkpoint. The prior model restored three learners and an ensemble with 12,000 history entries. The Phase 2 tables, SVG and ZIP verified against 21 configurations, 120,000 training episodes and 13,440 evaluations. The original map sizes, victim counts, energy and single-robot rewards are unchanged.
 
 ## Run and inspect
@@ -77,31 +79,16 @@ For exact pairing the study uses a controlled dynamic variant with one externall
 
 Online runs rescued more often but conditional latency increased. This experiment compares exploration plus updates to a frozen greedy control. It does not isolate those two effects or establish recovery under every five-tick wall and hazard change used by ordinary dynamic missions.
 
-## Local voice pipeline and validation blocker
-
-There was no microphone device and no human command dataset in the cloud workspace. **Human accuracy is unmeasured.** No synthetic model is installed for live use. Without a trained model the recognition endpoint returns 409 with setup guidance.
-
-1. Install the requirements from the README. In a browser with local microphone access use **Save WAV sample** to capture one two-second clip per click. Consent and valid microphone permissions are required. Use 16 kHz mono 16-bit PCM WAVs. Record in varied conditions and include several speakers.
-2. Put at least three distinct clips per command under `voice_data/train/{start,stop,reset,status}/`, one directory per word. Prefer many more and prefix filenames by speaker for blocked threshold calibration. Put independent speakers or recording sessions under `voice_data/test/{start,stop,reset,status,unknown}/`. Include unrelated words and background sounds. Each test folder needs examples. The CLI rejects byte-identical train/test overlap. Speaker independence must be enforced when collecting the files.
-3. Run `python -m backend.app.voice voice_data` from the repository root. It fits on training files, evaluates held-out recordings, prints per-file decisions in sorted class/file order and writes the deployment parameters to `models/voice.npz`. Back up a previous voice model before replacing it. Review false accepts and rejects before using it.
-4. Use **Speak command** to issue Start, Stop, Reset or Status. Start runs a trained autonomous mission, Stop pauses, Reset recreates the selected mission, and Status reports progress. No command selects a movement. Only the explicitly requested clip goes to the local backend. The UI uses a local English synthesis voice or the local FFmpeg Flite fallback. Without a speech engine text remains available.
-
-[Voice code](../backend/app/voice.py) trims silence, pre-emphasizes, windows 25 ms frames every 10 ms, takes a 512-point FFT, 26 Mel filters and 13 centered cepstra, then applies training-set standardization. Each word has a five-state left-to-right HMM with self/advance transitions and two diagonal Gaussian components per state. Training alternates forced Viterbi alignment and mixture EM. A command must pass both a per-frame log likelihood floor from blocked training folds and a 0.45 top-two margin. POST /api/voice accepts raw audio/wav and returns the decision. POST /api/voice/status synthesizes WAV from server mission counters. There is no cloud speech recognizer.
-
-**Synthetic checks only.** FFmpeg Flite generated 36 training clips per split (three voices and three rates per class). An initial floor based on in-sample scores rejected all 12 known tests. A second calibration using interleaved rate folds also rejected all 12. These unsuccessful runs are retained. The final blocked calibration excludes contiguous groups of recordings. On the development split (slt, kal, rms training, awb test) 9/12 commands were correct, all three Start clips rejected, and 4/6 unknown words rejected. A second split with different waveforms (slt, kal, awb training, rms test) recognized 9/12, misclassified all three Stop clips as Status and rejected only 1/6 unknowns. Both tests use synthetic voices and repeated tempo variants. False accepts and Stop confusion are serious limitations. These numbers cannot be interpreted as microphone accuracy.
-
 ## Reproduction and checks
 
-Run from the repository root on Python 3.10 or later. The recorded cloud checks used Python 3.12.14 and NumPy 2.3.5. The speech study additionally requires FFmpeg with Flite voices.
+Run from the repository root on Python 3.10 or later. The recorded cloud checks used Python 3.12.14.
 
 ```sh
-python -m pip install -r backend/requirements.txt
 python -B -m unittest discover -s backend/tests -v
 python -m backend.ensemble_study
 python -m backend.phase3_study
-python -m backend.voice_study
 ```
 
-Outputs under `results/phase3/` include validation, selection and test JSON, per-seed study files with completed training metrics and deployment events, summary CSV/JSON and separate synthetic recordings, parameters and recognition decisions. The current speech runner reproduces the final two splits. The two earlier calibration outputs are historical. Rerunning replaces generated results. The [summary table](phase3-summary.csv) contains separate frozen and intervention rows with reward, energy, steps, hazards, rescue counts and other recorded metrics. Absolute timing varies with hardware.
+Outputs under `results/phase3/` include validation, selection and test JSON, per-seed study files with completed training metrics and deployment events, summary CSV/JSON. Rerunning replaces generated results. The [summary table](phase3-summary.csv) contains separate frozen and intervention rows with reward, energy, steps, hazards, rescue counts and other recorded metrics. Absolute timing varies with hardware.
 
-**61 tests passed, zero failures or skips** after integration. These include all prior tests, ensemble voting and normalization, discounted option targets, cooperative occupancy and accounting, curriculum boundaries, online persistence, event pairing, MFCC, GMM-HMM and rejection logic. Unit audio fixtures are tones, not speech evidence. A separate headless Chromium check exercised cooperative training, two robots on one grid, dynamic adaptation, evaluation, the four command handlers and local audio playback. The HTTP check used a temporary synthetic model for a Reset sample and verified rejection when no model exists. A fresh service loaded the existing three models as a voting ensemble. Live microphone capture, audible quality, independent human recognition and Windows execution remain unverified.
+**61 tests passed, zero failures or skips** after integration. These include all prior tests, ensemble voting and normalization, discounted option targets, cooperative occupancy and accounting, curriculum boundaries, online persistence, event pairing. A separate headless Chromium check exercised cooperative training, two robots on one grid, dynamic adaptation, evaluation. A fresh service loaded the existing three models as a voting ensemble. Windows execution remains unverified.

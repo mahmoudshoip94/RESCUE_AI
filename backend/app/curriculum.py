@@ -11,7 +11,6 @@ class Curriculum:
         self.level = initial
         self.window = deque(maxlen=window)
         self.transitions = []
-        self.last_change = 0
 
     def observe(self, episode, metrics):
         spec = SCENARIOS[self.level]
@@ -20,7 +19,7 @@ class Curriculum:
         ceiling = 50 * spec.victim_count + 100
         score = (metrics["total_reward"] - floor) / (ceiling - floor)
         self.window.append((metrics["success"], score))
-        if len(self.window) < self.window.maxlen or episode - self.last_change < self.window.maxlen:
+        if len(self.window) < self.window.maxlen:
             return None
         success, reward = map(fmean, zip(*self.window))
         delta = 0
@@ -34,6 +33,6 @@ class Curriculum:
         change = dict(episode=episode, previous=spec.name, following=SCENARIOS[target].name,
                       success=success, normalized_reward=reward)
         self.transitions.append(change)
-        self.level, self.last_change = target, episode
+        self.level = target
         self.window.clear()
         return change

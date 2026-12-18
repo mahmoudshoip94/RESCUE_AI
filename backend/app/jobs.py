@@ -18,7 +18,7 @@ from .environment import ACTIONS, SCENARIOS
 from .training import Cancelled, Config, make_agent, train
 
 STORE = Path(__file__).resolve().parents[2] / "models" / "phase2"
-FORMAT = {"schema": 1, "environment": "v3-phase1", "state": STATE_VERSION,
+FORMAT = {"schema": 2, "environment": "v4-phase2", "state": STATE_VERSION,
           "actions": list(ACTIONS), "difficulties": [asdict(s) for s in SCENARIOS]}
 
 
@@ -205,6 +205,11 @@ class TrainingJobs:
             self.job["status"] = "cancelling"
             return self.job.copy()
 
+    def _episode_started(self, algorithm, episode, spec):
+        with self.lock:
+            self.job["current"] = dict(algorithm=algorithm, episode=episode, difficulty=spec.name,
+                                       dimensions=[spec.rows, spec.columns])
+
     def _progress(self, row):
         with self.lock:
             self.live.append(row)
@@ -216,7 +221,7 @@ class TrainingJobs:
         try:
             agents, history = [], []
             for name in config.algorithms:
-                agent, rows = train(replace(config, algorithm=name), progress=self._progress,
+                agent, rows = train(replace(config, algorithm=name), progress=self._progress, episode_started=self._episode_started,
                                     cancelled=self.cancelled.is_set)
                 agents.append(agent)
                 history.extend(rows)

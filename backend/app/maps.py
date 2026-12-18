@@ -32,6 +32,10 @@ class Difficulty:
             raise ValueError("Too few steps to visit and rescue all victims")
 
     @property
+    def spawn(self):
+        return self.rows - 1, 0
+
+    @property
     def counts(self):
         cells = self.rows * self.columns
         return round(cells * self.wall_density), round(cells * self.hazard_density)
@@ -83,7 +87,18 @@ def solvable(spec, position, walls, remaining, budget):
     return False
 
 
+def valid_layout(spec, layout):
+    """Check the initial spawn, disjoint terrain and a rescue route within budget."""
+    occupied = layout.walls | layout.hazards | set(layout.victims) | {layout.start}
+    expected = 1 + len(layout.walls) + len(layout.hazards) + spec.victim_count
+    return (len(layout.victims) == spec.victim_count and len(occupied) == expected
+            and all(spec.contains(cell) for cell in occupied)
+            and solvable(spec, layout.start, layout.walls, layout.victims, spec.limit))
+
+
 def generate(spec, rng, start):
+    if not spec.contains(start):
+        raise ValueError("Spawn outside map")
     cells = [(r, c) for r in range(spec.rows) for c in range(spec.columns)
              if (r, c) != start]
     walls, hazards = spec.counts
@@ -91,17 +106,17 @@ def generate(spec, rng, start):
         rng.shuffle(cells)
         layout = Layout(start, tuple(cells[-spec.victim_count:]),
                         frozenset(cells[:walls]), frozenset(cells[walls:walls + hazards]))
-        if solvable(spec, start, layout.walls, layout.victims, spec.limit):
+        if valid_layout(spec, layout):
             return layout
     raise ValueError("No solvable layout found in 100 attempts")
 
 
 @lru_cache(maxsize=64)
 def fixed_layout(spec, start):
-    if spec == SCENARIOS[0] and start == (4, 0):
+    if spec == SCENARIOS[0] and start == spec.spawn:
         # Retain the V2 Easy terrain and first victim.
         layout = Layout(start, ((0, 1),), frozenset({(2, 2), (3, 2)}), frozenset({(1, 2)}))
-        if not solvable(spec, start, layout.walls, layout.victims, spec.limit):
+        if not valid_layout(spec, layout):
             raise ValueError("Invalid Easy layout")
         return layout
     return generate(spec, random.Random(2026), start)

@@ -25,7 +25,6 @@ models/
 checkpoints/
 artifacts/
 results/
-voice_data/
 *.pt
 *.pth
 *.ckpt

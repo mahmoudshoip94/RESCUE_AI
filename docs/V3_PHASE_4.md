@@ -1,13 +1,14 @@
 # V3 Phase 4 · Rescue operations dashboard
 
+Historical V3 reference, with obsolete component instructions removed. Recorded verification counts predate Version 4; no checks were rerun for Phase 1.
+
 Phase 3 passed all 61 existing tests before local checkpoint `bdee1d0d887a4e134d22bf333de948f7b5356b0e` on `version-3`. The commit message is `V3 Phase 3 - Integrated Intelligent Rescue System`. Phase 4 is included in the subsequent development checkpoint. The local `origin/main` reference and the peeled `baseline-v2` tag remain at `03178bb060989f91bf2e7950c53d6171e9355081`. The Phase 3 checkpoint was initially local.
 
 ## Run locally
 
-Use Python 3.10 or later. From the repository root, install the existing NumPy requirement and run the two servers in separate terminals.
+Use Python 3.10 or later. From the repository root, run the two servers in separate terminals.
 
 ```sh
-python -m pip install -r backend/requirements.txt
 python -m backend.app
 ```
 
@@ -41,15 +42,6 @@ The backend reconstructs training layouts from recorded seeds and difficulty. Ge
 
 Controlled studies reads [the Phase 3 archive](phase3-summary.csv). Select Intervention to compare frozen and online arms. These are historical experiments independent of live results. The production controls contain no experiment switches.
 
-## Local voice calibration
-
-1. Select Voice control and grant microphone access on loopback or HTTPS. Record at least three distinct examples each of Start, Stop, Reset and Status in Training.
-2. Switch to Test and record a fresh example of each plus an unrelated word under Unknown. Audio is stored locally in `voice_data/human/{train,test}/<word>`. Keep the test examples separate. For a new calibration set, stop the backend and move the human directory to a private backup.
-3. Confirm human speech and evaluate. The local MFCC and GMM-HMM pipeline fits the training samples and reports held-out decisions. Every known test must match and all unknown tests must be rejected. A passing report is tied to the exact model file by SHA-256. Failed validation, missing files or changed parameters disable recognition. Offline speech experiment files and the legacy model are never loaded by the live path.
-4. Listen captures one two-second command. Stop pauses. Status reads the current counters using an available local English voice or the optional FFmpeg Flite fallback. Uncertain recognition takes no action.
-
-The human origin of recordings depends on the operator's confirmation. The calibration gate is a local check on supplied clips. Human recognition accuracy is unmeasured. No microphone or human dataset was available in this environment.
-
 ## Verification
 
 ```sh
@@ -57,10 +49,10 @@ python -B -m unittest discover -s backend/tests
 python -B -m backend.dashboard_smoke --screenshots docs/screenshots
 ```
 
-The browser check needs optional Python Playwright and Chromium. It uses temporary servers, model storage and voice data. Omit the screenshots flag to leave existing images unchanged. The app itself has no Playwright dependency.
+The browser check needs optional Python Playwright and Chromium. It uses temporary servers and model storage. Omit the screenshots flag to leave existing images unchanged. The app itself has no Playwright dependency.
 
-- **69 tests passed** on Linux with Python 3.12, including 61 existing and 8 new tests. Coverage includes real HTTP conflicts and cancellation, learner-specific adaptation and persistence, evaluation splits, voting, controlled studies and isolated acoustic fixtures for calibration, rejection and model integrity.
-- Headless Chromium exercised missing models, invalid settings, defaults, cancellation during live chart updates, model reload, every training selection, all 12 difficulty/map combinations, two-robot stepping, dynamic changes, online updates, mission controls, actual rescue, backend disconnect/reconnect, study access and both exports. The browser checked microphone failure and calibration gating. Synthetic acoustic tests use disposable directories only. No Windows runtime or live microphone was available.
+- **69 tests passed** on Linux with Python 3.12, including 61 existing and 8 new tests. Coverage includes real HTTP conflicts and cancellation, learner-specific adaptation and persistence, evaluation splits, voting and controlled studies.
+- Headless Chromium exercised missing models, invalid settings, defaults, cancellation during live chart updates, model reload, every training selection, all 12 difficulty/map combinations, two-robot stepping, dynamic changes, online updates, mission controls, actual rescue, backend disconnect/reconnect, study access and both exports. No Windows runtime was available.
 - The recorded run used 1,500 balanced Cooperative episodes and 4,000 balanced fixed episodes per original learner, seed 11. With 50 Expert episodes per policy per map type, Q-Learning, SARSA, Expected SARSA and Ensemble each succeeded on 50/50 fixed episodes and 0/50 held-out random episodes. Fixed episodes repeat a single layout. This run shows poor generalization for the fixed-trained bundle. The CSV and JSON exports contained eight corresponding rows. Model IDs and timing vary by run.
 
 | Page | Desktop | Mobile |
@@ -71,6 +63,6 @@ The browser check needs optional Python Playwright and Chromium. It uses tempora
 
 ## File guide
 
-- Modified `frontend/index.html`, `style.css`, `script.js` and `voice.js`. Added `frontend/grid.js` for canvas rendering and `frontend/reports.js` for training, charts, comparisons and downloads.
-- Modified `backend/app/__main__.py`, `jobs.py` and `deployment.py`. Added `backend/app/dashboard.py` and `calibration.py`.
+- Modified `frontend/index.html`, `style.css` and `script.js`. Added `frontend/grid.js` for canvas rendering and `frontend/reports.js` for training, charts, comparisons and downloads.
+- Modified `backend/app/__main__.py`, `jobs.py` and `deployment.py`. Added `backend/app/dashboard.py`.
 - Added `backend/tests/test_phase4.py`, `backend/dashboard_smoke.py`, this document and the six screenshots linked above.

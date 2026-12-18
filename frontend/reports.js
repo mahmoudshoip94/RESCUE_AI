@@ -7,7 +7,8 @@ const palette = {
 };
 const fields = [
   ["algorithm", "Algorithm", ["all", ...learners, "Hierarchical", "Cooperative", "Transfer Q"]],
-  ["difficulty", "Starting difficulty", [...levels, "all"]],
+  ["difficulty_mode", "Difficulty mode", ["balanced", "fixed", "adaptive"]],
+  ["difficulty", "Difficulty / starting level", levels],
   ["map_type", "Map type", modes],
   ["episodes", "Episodes", 4000, 1, 20000, 1],
   ["seed", "Random seed", 11, 0, 4294967295, 1],
@@ -30,7 +31,7 @@ for (const [name, label, value, min = 0, max = 1, step = "any"] of fields) {
   row.append(el);
   $(".fields").append(row);
 }
-options($("#difficulty"), levels);
+
 options($("#mode"), modes);
 let evaluating = false,
   historyId,
@@ -42,6 +43,7 @@ function reportControls() {
   $$(
     "#settings input,#settings select,#settings [type=reset],#train,#saved,#evaluation input,#evaluation select",
   ).forEach((el) => (el.disabled = blocked));
+  $('[name="difficulty"]').disabled = blocked || $('[name="difficulty_mode"]').value === "balanced";
   $("#train").hidden = training();
   $("#cancel").hidden = !training();
   $("#cancel").disabled = changing || !online || statusData.job.status !== "running";
@@ -69,9 +71,12 @@ async function change(task) {
     await sync();
   }
 }
+$('[name="difficulty_mode"]').onchange = () => { if (statusData) reportControls(); };
+$("#settings").addEventListener("reset", () => queueMicrotask(() => { if (statusData) reportControls(); }));
 $("#settings").onsubmit = (e) => {
   e.preventDefault();
   const config = Object.fromEntries(new FormData(e.target));
+  if (config.difficulty_mode === "balanced") config.difficulty = "all";
   for (const [name, , value] of fields) if (typeof value === "number") config[name] = Number(config[name]);
   if (!config.alpha || !config.decay) return error("Learning rate and epsilon decay must be positive.");
   if (config.minimum > config.epsilon) return error("Minimum epsilon exceeds initial epsilon.");
@@ -89,7 +94,7 @@ async function updateLibrary() {
   options($("#saved"), models, (id) => "#" + id, statusData.model_id);
   const active = statusData.config;
   const summary = active
-    ? `${policyLabel(active.algorithm)} · #${statusData.model_id} · ${active.difficulty === "all" ? "Balanced" : active.difficulty + " start"} · ${title(active.map_type)}`
+    ? `${policyLabel(active.algorithm)} · #${statusData.model_id} · ${active.difficulty === "all" ? "Balanced" : title(active.difficulty_mode) + " " + active.difficulty} · ${title(active.map_type)}`
     : "No saved model. Train a policy first.";
   $("#loaded").textContent = summary;
   $("#evalSource").textContent = summary + (active ? " · Frozen evaluation excludes online updates." : "");
@@ -199,6 +204,11 @@ async function updateReports() {
   $("#progress").textContent = config
     ? `${policyLabel(config.algorithm)} · ${number(historyRows.length)} / ${number(total)} episodes · ${percent(historyRows.length / total)}`
     : "Start training or load a saved model.";
+  if (live && job.current) {
+    const current = job.current;
+    $("#progress").textContent += " | " + current.algorithm + " episode " + current.episode +
+      " | " + current.difficulty + " (" + current.dimensions.join(" x ") + ")";
+  }
   $("progress").value = historyRows.length / (total || 1);
   $("#readings").replaceChildren();
   $("#transitions").replaceChildren();
@@ -214,7 +224,7 @@ async function updateReports() {
             ["amber", "mint", "blue", "purple", "blue", "orange", "mint"][i],
           ),
         )
-        .join("") + metric("Difficulty", row.transition?.following || row.difficulty, "bars", "orange");
+        .join("") + metric("Completed episode", levelLabel(row.difficulty), "bars", "orange");
     const transitions = historyRows
       .filter((r) => r.transition)
       .map(
@@ -226,6 +236,7 @@ async function updateReports() {
       " · " +
       (config.difficulty === "all"
         ? "Balanced schedule"
+        : config.difficulty_mode === "fixed" ? "Fixed difficulty"
         : transitions.reverse().join(" / ") || "No difficulty transitions yet");
   }
   plot($("#learning"));

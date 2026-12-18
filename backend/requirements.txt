@@ -1,2 +1,1 @@
-# Local MFCC and GMM-HMM speech processing
-numpy>=1.23,<3
+# The application uses only the Python standard library.

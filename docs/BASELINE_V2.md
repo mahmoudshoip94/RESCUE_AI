@@ -10,7 +10,7 @@ The original README described only a health check. The code also contains a simu
 
 - `Phase_1_Proposal.pdf` proposes comparing three learners and an ensemble.
 - `Final_Report.pdf` and `Final_Presentation.pptx` discuss saved policies, comparisons and extensions beyond this tree. Their measurements are historical.
-- `DEMO_GUIDE.md` describes modes such as voice and online learning. `REQUIREMENTS_TRACEABILITY.md` cites absent files including `agents.py`, `gui.py`, `experiments.py` and `bonuses.py`. Use the matrix below for V2.
+- `DEMO_GUIDE.md` describes modes such as online learning. `REQUIREMENTS_TRACEABILITY.md` cites absent files including `agents.py`, `gui.py`, `experiments.py` and `bonuses.py`. Use the matrix below for V2.
 - `gui_preview.png` is a historical asset. Browser observations below come from the running application.
 
 The starting tree had 18 tracked files. No generated caches, trained models, training logs, local environment files or obvious credential assignments were found in the tracked inventory and text review. This was not a forensic history scan. The existing `.gitignore` already excludes virtual environments, bytecode, test caches, local configuration, logs and common training outputs. No cleanup was necessary.
@@ -33,7 +33,7 @@ The Windows launcher starts two Python processes. A static server delivers HTML,
 
 POST requests require a JSON object and application/json, with a 16 KiB limit. OPTIONS handles browser preflight. CORS permits the local frontend origin. Step responses include the action, immediate reward, termination and truncation flags and snapshot. Snapshots include the path, positions, rescued flags, budgets, counters, cumulative reward, outcome and last event.
 
-The dashboard in `frontend/index.html`, `style.css` and `script.js` has section navigation, health refresh and latency, service indicators, a scenario picker, a 25-cell map, start/reset, six manual actions, agent step/run/pause, mission telemetry, training and evaluation forms with seeds and budgets, and a per-map results table. It requests current mission and agent state on load. Voice is marked unavailable. The sidebar still displays v0.1 and the health panel hardcodes the local API address. Neither is runtime version discovery.
+The dashboard in `frontend/index.html`, `style.css` and `script.js` has section navigation, health refresh and latency, service indicators, a scenario picker, a 25-cell map, start/reset, six manual actions, agent step/run/pause, mission telemetry, training and evaluation forms with seeds and budgets, and a per-map results table. It requests current mission and agent state on load. The sidebar still displays v0.1 and the health panel hardcodes the local API address. Neither is runtime version discovery.
 
 ## Environment and policy
 
@@ -99,7 +99,6 @@ References use E for [environment.py](../backend/app/environment.py), A for [age
 
 | Bonus requirement | Status | Evidence |
 |---|---|---|
-| Voice interaction using MFCC and GMM-HMM | Not implemented | UI marks voice unavailable. H has no audio route and the tree contains no speech pipeline. |
 | Adaptive multi-agent RL | Not implemented | E state has one responder position. H owns one policy. |
 | Online RL | Not implemented | H agent-step selects without updating. A update runs during separate training only. |
 | Adaptive environment | Not implemented | E reset loads a fixed scenario. A samples training maps independently of performance. |

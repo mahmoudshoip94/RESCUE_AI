@@ -1,4 +1,4 @@
-# RESCUE_AI — V3 Phase 4 development checkpoint
+# RESCUE_AI - Version 4, Phase 2
 
 Train one or two autonomous responders to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 
@@ -6,7 +6,7 @@ Train one or two autonomous responders to reach and rescue every victim on a var
 
 ## Run locally
 
-Use Python 3.10 or newer on PATH and a browser. Install NumPy for local speech features with `python -m pip install -r backend/requirements.txt`. The simulation and RL algorithms use the standard library. Speech requires recorded examples and a local English system voice or FFmpeg with Flite. No database, credentials or frontend build is required.
+Use Python 3.10 or newer on PATH and a browser. The application uses the Python standard library. No package installation, database, credentials or frontend build is required.
 
 From the repository root on Windows, run `.\run.bat` in PowerShell. Alternatively, run these commands in two separate terminals from the repository root on any supported platform (use `python3` if needed).
 
@@ -20,8 +20,8 @@ python -m http.server 3000 --bind 127.0.0.1 --directory frontend
 
 Open http://127.0.0.1:3000 after both servers start. Use this exact origin for browser access to the API. Check http://127.0.0.1:8000/api/health for status `ok`. Stop each process with Ctrl+C.
 
-1. Open **Training**. Train All fits three learners and prepares a majority vote. Choose Cooperative for two robots. A named starting level enables adaptive difficulty. Saved bundles can be loaded from the library.
-2. Open **Simulation**. Select a trained policy, difficulty and map type. Start, pause, resume or reset the shared mission. Dynamic deployment adapts after map changes. Voice control requires local human calibration.
+1. Open **Training**. Train All fits three learners and prepares a majority vote. Choose Cooperative for two robots. Choose Fixed to keep a level, Adaptive to start there, or Balanced to shuffle all four levels once per block. Map type is independent of this choice. Easy, Medium, Hard and Expert use 5x5, 8x8, 12x12 and 15x15 grids. Adaptive training checks the last 40 episodes at the current level. It promotes one level at 80% success and 0.85 mean normalized reward or higher, and demotes at 25% and 0.80 or lower. Reward is scaled between -10 times the step limit minus 25 and 50 times the victim count plus 100. Otherwise the level holds. Each change clears the window and takes effect in the next episode. Saved bundles can be loaded from the library.
+2. Open **Simulation**. Select a trained policy, difficulty and map type. Start, pause, resume or reset the shared mission. Dynamic deployment adapts after map changes.
 3. Open **Analytics**. Compare frozen policies on familiar and held-out layouts, inspect the controlled studies and export CSV or JSON.
 
 ### Cloud
@@ -30,15 +30,15 @@ Port 8000 is reserved in the onboarding environment. Use the saved cloud startup
 
 ## Architecture and files
 
-- `frontend/index.html`, `style.css` `script.js`, `grid.js`, `reports.js` and `voice.js` provide the dashboard, grid, controls, health check and evaluation table. JavaScript calls the separate JSON API.
+- `frontend/index.html`, `style.css` `script.js`, `grid.js` and `reports.js` provide the dashboard, grid, controls, health check and evaluation table. JavaScript calls the separate JSON API.
 - `backend/app/__main__.py` runs the HTTP service and owns one shared mission and serves policies from the active model bundle.
 - `backend/app/environment.py` handles transitions, rewards, state and observations. `backend/app/maps.py` defines difficulties and validates layouts. `backend/app/agent.py` defines the policies. `training.py` runs episodes and `jobs.py` manages background jobs and local models.
-- `backend/tests/` covers environment and learning behavior. `backend/requirements.txt` lists NumPy for speech processing. `run.bat` launches both local services on Windows.
+- `backend/tests/` covers environment and learning behavior. `backend/requirements.txt` has no package entries. `run.bat` launches both local services on Windows.
 - `docs/` contains the baseline reference and historical project material.
 
 ## Learning model and limitations
 
-The three original algorithms train individually or together with a voting ensemble. Transfer Q, Hierarchical and Cooperative are separate training choices. Earlier model bundles remain available via the API. Learned policies perform much better on familiar layouts than on unseen Hard and Expert maps.
+The three original algorithms train individually or together with a voting ensemble. Transfer Q, Hierarchical and Cooperative are separate training choices. Version 4 Phase 2 requires a compatible model bundle. Earlier files remain on disk and are rejected when loaded. Learned policies perform much better on familiar layouts than on unseen Hard and Expert maps.
 
 The latest completed bundle in `models/phase2/` loads on restart. Dynamic deployment memory is kept separately under its online subdirectory. The mission itself is transient. The baseline-v2 tag preserves the original implementation and tests.
 
@@ -50,7 +50,7 @@ From the repository root run
 python -B -m unittest discover -s backend/tests -v
 ```
 
-All 69 tests passed on Linux at the Phase 4 checkpoint. With optional Playwright and Chromium installed, run `python -B -m backend.dashboard_smoke` for the browser checks. Windows and human microphone validation remain open. Phase 5 has not started.
+All 69 tests passed on Linux at the Phase 4 checkpoint. With optional Playwright and Chromium installed, run `python -B -m backend.dashboard_smoke` for the browser checks. Windows validation remains open. These results predate Phase 1 removal work; automated tests and browser checks have not been rerun for Version 4.
 
 ## Historical scope
 

@@ -1,7 +1,6 @@
 """Run the local rescue API with ``python -m backend.app``."""
 
 import json
-import subprocess
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
@@ -111,9 +110,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, result)
         elif path == "/api/studies":
             self._send_json(200, {"rows": studies()})
-        elif path == "/api/voice":
-            from .calibration import status
-            self._send_json(200, status())
         elif path == "/api/models":
             self._send_json(200, {"models": jobs.saved()})
         else:
@@ -121,9 +117,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self._request_path()
-        if path in ("/api/voice", "/api/voice/record"):
-            self._voice()
-            return
         try:
             payload = self._read_json()
         except OverflowError as exc:
@@ -134,25 +127,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            if path == "/api/voice/status":
-                from .voice import spoken_status
-                with mission_lock:
-                    mission = active_mission.snapshot() if active_mission else None
-                try:
-                    sound = spoken_status(mission, payload.get("running") is True)
-                except (OSError, subprocess.SubprocessError):
-                    self._send_json(503, {"message": "Local speech synthesis unavailable"})
-                    return
-                self.send_response(200)
-                self._cors_headers()
-                self.send_header("Content-Type", "audio/wav")
-                self.send_header("Content-Length", str(len(sound)))
-                self.end_headers()
-                self.wfile.write(sound)
-            elif path == "/api/voice/calibrate":
-                from .calibration import calibrate
-                self._send_json(200, calibrate(payload.get("human")))
-            elif path == "/api/comparison":
+            if path == "/api/comparison":
                 rows = comparison(jobs, payload.get("model_id"), scenario_id(payload.get("scenario")),
                                   payload.get("map_type"), payload.get("episodes"))
                 self._send_json(200, {"rows": rows})
@@ -189,24 +164,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(500, {"message": "Local storage unavailable"})
         except RuntimeError as error:
             self._send_json(409, {"error": "conflict", "message": str(error)})
-
-    def _voice(self):
-        from . import calibration
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if self.headers.get_content_type() != "audio/wav" or not 44 <= length <= 100000:
-                raise ValueError("Send a mono WAV up to three seconds")
-            audio = self.rfile.read(length)
-            if self._request_path().endswith("/record"):
-                args = parse_qs(urlsplit(self.path).query)
-                result = calibration.record(audio, args.get("split", [""])[0], args.get("word", [""])[0])
-            else:
-                result = calibration.recognize(audio)
-            self._send_json(200, result)
-        except RuntimeError as error:
-            self._send_json(409, {"message": str(error)})
-        except (ValueError, OSError, KeyError) as error:
-            self._send_json(400, {"message": str(error)})
 
     def _reset(self, payload):
         global active_mission, deployment

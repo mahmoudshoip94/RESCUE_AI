@@ -5,7 +5,7 @@ import random
 from .maps import Difficulty, MOVES, SCENARIOS, fixed_layout, generate, solvable
 
 ACTIONS = ("UP", "DOWN", "LEFT", "RIGHT", "RESCUE", "WAIT")
-BASE = (4, 0)
+BASE = SCENARIOS[0].spawn
 CHANGE_INTERVAL = 5
 
 
@@ -33,7 +33,7 @@ class RescueEnvironment:
         if seed is None and self.map_type != "fixed":
             # Keep reset replayable even when the caller requested a fresh random map.
             seed = random.SystemRandom().getrandbits(32)
-        start = (spec.rows - 1, 0) if self.start is None else tuple(self.start)
+        start = spec.spawn if self.start is None else tuple(self.start)
         if len(start) != 2 or any(type(n) is not int for n in start) or not spec.contains(start):
             raise ValueError("Invalid robot start")
         rng = random.Random(seed)

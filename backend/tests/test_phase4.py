@@ -9,14 +9,13 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from backend.app import __main__ as api, calibration, voice
+from backend.app import __main__ as api
 from backend.app.agent import LEARNERS, Ensemble
 from backend.app.dashboard import comparison, studies
 from backend.app.deployment import Deployment
 from backend.app.environment import ACTIONS, RescueEnvironment
 from backend.app.jobs import TrainingJobs
 from backend.app.training import Config
-from backend.tests import test_phase3
 
 
 class DashboardTests(unittest.TestCase):
@@ -84,22 +83,6 @@ class DashboardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.jobs.selection("Q-Learning")
 
-    def test_failed_calibration_cannot_enable_live_commands(self):
-        with patch.object(calibration, "ROOT", self.root):
-            # The legacy speech experiment path must never be used for live recognition.
-            with patch.object(voice, "MODEL", self.root / "voice.npz"):
-                voice.MODEL.write_bytes(b"legacy")
-                self.assertFalse(calibration.status()["ready"])
-            sample = test_phase3.VoiceTests.samples
-            for word, freq in zip(voice.COMMANDS, (200, 600, 1200, 2000)):
-                for offset in (-1, 0, 1):
-                    calibration.record(sample(freq + offset), "train", word)
-                calibration.record(sample(freq + .5), "test", word)
-            calibration.record(sample(200.4), "test", "unknown")
-            self.assertFalse(calibration.calibrate(True)["ready"])
-            with self.assertRaises(RuntimeError):
-                calibration.recognize(sample(200.5))
-
     def test_intervention_archive(self):
         arms = {r["arm"] for r in studies() if r["mode"] == "intervention"}
         self.assertEqual(arms, {"online", "frozen"})
@@ -147,30 +130,3 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(request("training/metrics")["model_id"], model)
             request("comparison", {"model_id": model, "scenario": "Easy", "map_type": "fixed", "episodes": 1})
             request("training/metrics?offset=-1", status=400)
-
-    def test_calibration_record_validate_and_reject_tampering(self):
-        # Acoustic fixtures exercise the pipeline in a disposable directory only.
-        sample = test_phase3.VoiceTests.samples
-        with patch.object(calibration, "ROOT", self.root):
-            with self.assertRaises(RuntimeError):
-                calibration.recognize(sample(200))
-            with self.assertRaises(ValueError):
-                calibration.calibrate(True)
-            with self.assertRaises(ValueError):
-                calibration.record(sample(0), "test", "unknown")
-            for word, freq in zip(voice.COMMANDS, (200, 600, 1200, 2000)):
-                for offset in (-1, 0, 1):
-                    calibration.record(sample(freq + offset), "train", word)
-                calibration.record(sample(freq + .5), "test", word)
-            with self.assertRaises(ValueError):
-                calibration.record(sample(200), "test", "start")
-            calibration.record(sample(3600), "test", "unknown")
-            with self.assertRaises(ValueError):
-                calibration.calibrate(False)
-            report = calibration.calibrate(True)
-            self.assertTrue(report["ready"], report)
-            self.assertEqual(calibration.recognize(sample(600.5))["command"], "stop")
-            (self.root / "human.npz").write_bytes(b"changed")
-            self.assertFalse(calibration.status()["ready"])
-            with self.assertRaises(RuntimeError):
-                calibration.recognize(sample(600.5))

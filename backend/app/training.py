@@ -35,7 +35,16 @@ class Config:
     minimum: float = 0.05
     seed: int = 11
 
+    difficulty_mode: str | None = None
+
     def __post_init__(self):
+        if self.difficulty_mode is None:
+            # Preserve the existing API for callers that omit the mode.
+            object.__setattr__(self, "difficulty_mode", "balanced" if self.difficulty == "all" else "adaptive")
+        if self.difficulty_mode not in ("fixed", "adaptive", "balanced"):
+            raise ValueError("Unknown difficulty mode")
+        if (self.difficulty_mode == "balanced") != (self.difficulty == "all"):
+            raise ValueError("Balanced training uses all difficulties; fixed and adaptive require a named level")
         validate_budget(self.episodes, self.seed, 20_000)
         if self.algorithm not in (*LEARNERS, *ADVANCED, TransferAgent.name, "all"):
             raise ValueError("Unknown algorithm")
@@ -88,7 +97,7 @@ def make_agent(config, representation=STATE_VERSION):
 
 def train(config, *, representation=STATE_VERSION, schedule="exponential", balanced=True,
           adaptive=True,
-          progress=None, cancelled=lambda: False):
+          progress=None, episode_started=None, cancelled=lambda: False):
     if config.algorithm == "all":
         raise ValueError("Use TrainingJobs to train all three learners")
     if schedule not in ("linear", "exponential"):
@@ -98,7 +107,7 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
     ids = (list(range(len(SCENARIOS))) if config.difficulty == "all"
            else [DIFFICULTIES.index(config.difficulty)])
     agent.scenarios = []
-    controller = Curriculum(ids[0]) if adaptive and len(ids) == 1 else None
+    controller = Curriculum(ids[0]) if adaptive and config.difficulty_mode == "adaptive" else None
     windows = {i: deque(maxlen=100) for i in range(len(SCENARIOS))}
     recent = deque(maxlen=200)
     history = []
@@ -114,6 +123,8 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
             index = ids[episode % len(ids)]
         else:
             index = rng.choice(ids)
+        if episode_started:
+            episode_started(agent.name, episode + 1, SCENARIOS[index])
         if DIFFICULTIES[index] not in agent.scenarios:
             agent.scenarios.append(DIFFICULTIES[index])
         env_seed = config.seed * 100_000 + episode
