@@ -9,7 +9,7 @@ const fields = [
   ["algorithm", "Algorithm", ["all", "Responders", ...learners, "Hierarchical", "Cooperative", "Transfer Q"]],
   ["difficulty_mode", "Difficulty mode", ["balanced", "fixed", "adaptive"]],
   ["difficulty", "Difficulty / starting level", levels],
-  ["map_type", "Map type", modes],
+  ["map_type", "Map type", [...modes, "mixed"]],
   ["episodes", "Episodes", 4000, 1, 20000, 1],
   ["seed", "Random seed", 11, 0, 4294967295, 1],
   ["alpha", "Learning rate", 0.25],

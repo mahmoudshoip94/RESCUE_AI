@@ -11,7 +11,7 @@ from .curriculum import Curriculum
 from .rescue import ADVANCED, RescuePolicy, Responders
 from .environment import SEVERITIES, ACTIONS, SCENARIOS, RescueEnvironment
 
-MODES = ("fixed", "random", "dynamic")
+MODES = ("fixed", "random", "dynamic", "mixed")
 DIFFICULTIES = tuple(s.name for s in SCENARIOS)
 
 
@@ -73,6 +73,7 @@ def learn_episode(agent, env, epsilon, cancelled):
         if cancelled():
             raise Cancelled()
         reward = env.advance(ACTIONS[action])
+        reward = env.learning_reward
         if env.done:
             agent.update(state, action, reward, None, True, [])
             return
@@ -135,7 +136,8 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
         if DIFFICULTIES[index] not in agent.scenarios:
             agent.scenarios.append(DIFFICULTIES[index])
         env_seed = config.seed * 100_000 + episode
-        env = RescueEnvironment(index, env_seed, map_type=config.map_type)
+        episode_map = ("fixed" if episode % 2 == 0 else "random") if config.map_type == "mixed" else config.map_type
+        env = RescueEnvironment(index, env_seed, map_type=episode_map)
         epsilon = config.epsilon * config.decay**(level_episode if controller else episode)
         if schedule == "linear":
             epsilon = config.epsilon - (config.epsilon - config.minimum) * episode / max(
@@ -197,7 +199,7 @@ def evaluate(agent, episodes=100, seed=9000, scenario_ids=None, map_type="fixed"
     ids = list(range(len(SCENARIOS))) if scenario_ids is None else list(scenario_ids)
     if not ids or any(type(i) is not int or i not in range(len(SCENARIOS)) for i in ids):
         raise ValueError("Invalid scenario IDs")
-    if map_type not in MODES:
+    if map_type not in ("fixed", "random", "dynamic"):
         raise ValueError("Invalid map_type")
     results = []
     for index in ids:

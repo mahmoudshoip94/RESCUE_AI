@@ -249,9 +249,11 @@ class RescueEnvironment:
         if not isinstance(action, str) or action.upper() not in ACTIONS:
             raise ValueError(f"Action must be one of {', '.join(ACTIONS)}")
         action = action.upper()
+        prior_position = self.path[-2] if len(self.path) > 1 else None
         waiting = [v for v in self.victims if v.status == "Waiting"]
         target = min(waiting, key=lambda v: (v.remaining(self.steps) - abs(v.position[0]-self.position[0]) - abs(v.position[1]-self.position[1]), -SEVERITIES.index(v.severity))) if waiting else None
         before_distance = (abs(target.position[0]-self.position[0]) + abs(target.position[1]-self.position[1])) if target else 0
+        shaping = 0
         self.robot_collision = False
         self.steps += 1
         self.last_event = action.title()
@@ -264,6 +266,10 @@ class RescueEnvironment:
                 victim = self.victims[bit.bit_length() - 1]
                 victim.status, victim.resolved_at = "Rescued", self.steps
                 reward = RESCUE_REWARD[victim.severity]
+                if target is not None and victim is not target:
+                    distance = abs(target.position[0]-self.position[0]) + abs(target.position[1]-self.position[1])
+                    if target.remaining(self.steps) <= distance + 5:
+                        shaping -= 80
                 self.last_event = f"Victim {bit.bit_length()} rescued"
             else:
                 reward = INVALID_RESCUE
@@ -273,7 +279,9 @@ class RescueEnvironment:
             reward, energy = self._move(ACTIONS.index(action))
             if target:
                 after_distance = abs(target.position[0]-self.position[0]) + abs(target.position[1]-self.position[1])
-                reward += 3 * (before_distance - after_distance)
+                shaping += 3 * (before_distance - after_distance)
+            if prior_position is not None and self.position == prior_position:
+                shaping -= 4
 
         self.energy_used += energy
         self.path.append(self.position)
@@ -295,6 +303,7 @@ class RescueEnvironment:
         elif self.moving and self.steps % CHANGE_INTERVAL == 0:
             self._change_map()
         self.total_reward += reward
+        self.learning_reward = reward + shaping
         return reward
 
     def step(self, action):

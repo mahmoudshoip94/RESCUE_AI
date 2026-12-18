@@ -88,13 +88,14 @@ class Deployment:
             action = ACTIONS[index]
             reward = env.advance(action)
             if adapting:
+                learning_reward = env.learning_reward
                 following = encode(env, self.base.representation)
                 mask = env.allowed_actions() if not env.done else ()
                 # SARSA bootstraps from the action actually executed next, including a team vote.
                 if mask and any(isinstance(a, SarsaAgent) for a in self.learners):
                     self.pending = self.choose(following, mask, epsilon)
                 for learner in self.learners:
-                    learner.update(key, index, reward, following, env.done, mask,
+                    learner.update(key, index, learning_reward, following, env.done, mask,
                                    next_action=self.pending, epsilon=epsilon)
         if adapting:
             self.seconds += perf_counter() - start
