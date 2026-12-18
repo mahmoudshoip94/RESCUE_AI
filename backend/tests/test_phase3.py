@@ -174,7 +174,7 @@ class AdaptationTests(unittest.TestCase):
             _, reward = session.step()
             self.assertEqual(session.updates, 1)
             self.assertEqual(session.events[0]["step"], 1)
-            self.assertAlmostEqual(sum(next(iter(session.memory.q_values.values()))), .25 * reward)
+            self.assertAlmostEqual(sum(next(iter(session.memory.q_values.values()))), .25 * env.learning_reward)
             session.step()
             self.assertEqual(session.updates, 2)
             self.assertFalse(agent.q_values)

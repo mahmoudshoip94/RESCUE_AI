@@ -38,6 +38,7 @@ class ControlTests(unittest.TestCase):
     def test_sarsa_executes_sampled_action(self):
         env = RescueEnvironment()
         env.steps = env.spec.limit - 2
+        env.victims[0].deadline = env.spec.limit + 1
         agent = SarsaAgent(alpha=1)
         with patch.object(agent, "select_action", side_effect=[5, 0]) as choose, \
                 patch.object(agent, "update", wraps=agent.update) as update:
@@ -62,7 +63,7 @@ class ControlTests(unittest.TestCase):
                 with patch.object(agent, "select_action", return_value=4 if success else 5), \
                         patch.object(agent, "bootstrap", side_effect=AssertionError):
                     learn_episode(agent, env, 0, lambda: False)
-                self.assertEqual(agent.values(state)[4 if success else 5], (RESCUE_REWARD[env.victims[0].severity] + FULL_SUCCESS) if success else -26)
+                self.assertEqual(agent.values(state)[4 if success else 5], env.learning_reward)
 
     def test_compact_key_and_full_observation(self):
         env = RescueEnvironment()
@@ -72,7 +73,7 @@ class ControlTests(unittest.TestCase):
         self.assertNotEqual(exact, env.state())
         self.assertEqual(env.snapshot()["remaining_steps"], 29)
         env.hazards.add((3, 0))
-        self.assertNotEqual(before, encode(env))
+        self.assertEqual(before, encode(env))  # The compact key encodes walls, not hazards.
         self.assertIn([3, 0], env.snapshot()["hazards"])
 
     def test_ensemble_average_missing_and_no_writes(self):

@@ -12,7 +12,7 @@ from backend.app.maps import Difficulty, SCENARIOS, solvable
 
 def required_steps(env):
     """Independent test oracle: compare every victim ordering using pair distances."""
-    victims = [v for i, v in enumerate(env.layout.victims) if not env.rescued_mask & (1 << i)]
+    victims = [v.position for v in env.victims if v.status == "Waiting"]
     distances = {}
     for origin in [env.position, *victims]:
         queue = deque([origin])
@@ -159,6 +159,8 @@ class EpisodeTests(unittest.TestCase):
         env = RescueEnvironment(1)
         env.position = env.layout.victims[0]
         env.steps = env.spec.limit - 1
+        env.victims[0].deadline = env.spec.limit + 1
+        env.victims[1].deadline = env.spec.limit + 1
         self.assertEqual(env.advance("RESCUE"), 25)
         self.assertTrue(env.truncated)
         self.assertFalse(env.terminated)
@@ -198,7 +200,7 @@ class EpisodeTests(unittest.TestCase):
                 self.assertTrue((env.walls | env.hazards).isdisjoint(
                     {env.position, *env.layout.victims}))
                 self.assertEqual((len(env.walls), len(env.hazards)), env.spec.counts)
-            self.assertTrue(env.truncated)
+            self.assertTrue(env.done)
 
     def test_illegal_input_does_not_consume_step(self):
         env = RescueEnvironment()

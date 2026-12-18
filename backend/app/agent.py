@@ -6,7 +6,7 @@ import random
 
 from .environment import ACTIONS, MOVES, SEVERITIES
 
-STATE_VERSION = "general-v4"
+STATE_VERSION = "general-v5"
 ZERO = (0.0,) * len(ACTIONS)
 SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
 
@@ -16,17 +16,19 @@ def encode(env, representation=STATE_VERSION):
         waiting = [v for v in env.victims if v.status == "Waiting"]
         row, col = env.position
         terrain = tuple(int(not env.spec.contains((row+dr, col+dc)) or (row+dr, col+dc) in env.walls) for dr, dc in MOVES)
+        horizon = (tuple(int(not env.spec.contains((row+2*dr, col+2*dc)) or (row+2*dr, col+2*dc) in env.walls) for dr, dc in MOVES)
+                   if env.map_type == "fixed" else (0, 0, 0, 0))
         previous = env.path[-2] if len(env.path) > 1 else env.position
         last_move = (max(-1, min(1, row-previous[0])), max(-1, min(1, col-previous[1])))
         location = (row, col) if env.map_type == "fixed" else (-1, -1)
         if not waiting:
-            return (0, 0, 0, 0, 0, *terrain, 0, *last_move, *location)
+            return (0, 0, 0, 0, 0, *terrain, *horizon, 0, *last_move, *location)
         # Share values between layouts: urgency, severity and relative target geometry.
         target = min(waiting, key=lambda v: (v.remaining(env.steps) - abs(v.position[0]-row) - abs(v.position[1]-col), -SEVERITY_RANK[v.severity]))
         dr, dc = target.position[0]-row, target.position[1]-col
         return (min(3, len(waiting)), max(-2, min(2, dr)), max(-2, min(2, dc)),
                 min(3, (abs(dr)+abs(dc))//4), min(2, target.remaining(env.steps)//10),
-                *terrain, SEVERITY_RANK[target.severity], *last_move, *location)
+                *terrain, *horizon, SEVERITY_RANK[target.severity], *last_move, *location)
     if representation == "exact":
         return env.state()
     context = env.victim_key()

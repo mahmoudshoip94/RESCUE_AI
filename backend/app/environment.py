@@ -259,6 +259,7 @@ class RescueEnvironment:
         self.last_event = action.title()
         if action == "WAIT":
             reward, energy = MOVE, 0.5
+            shaping -= 6
         elif action == "RESCUE":
             bit = self._victim_bit()
             energy = 2

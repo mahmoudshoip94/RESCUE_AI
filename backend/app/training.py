@@ -153,6 +153,7 @@ def train(config, *, representation=STATE_VERSION, schedule="exponential", balan
         else:
             learn_episode(agent, env, epsilon, cancelled)
         metrics = env.metrics()
+        metrics["severity_counts"] = {name: list(counts) for name, counts in metrics["severity_counts"].items()}
         if isinstance(agent, RescuePolicy):
             metrics["robots"] = team.robots()
         if controller and episode + 1 < config.episodes:
