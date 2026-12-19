@@ -18,12 +18,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Starting backend at http://127.0.0.1:8000
-start "Disaster Rescue Backend - 8000" cmd /k "cd /d ""%~dp0"" && python -m backend.app"
+echo Starting backend at http://127.0.0.1:8101
+start "Disaster Rescue Backend - 8101" cmd /k "cd /d ""%~dp0"" && python -m backend.app"
 
-echo Starting frontend at http://127.0.0.1:3000
-start "Disaster Rescue Frontend - 3000" cmd /k "cd /d ""%~dp0frontend"" && python -m http.server 3000 --bind 127.0.0.1"
+echo Starting frontend at http://127.0.0.1:3101
+start "Disaster Rescue Frontend - 3101" cmd /k "cd /d ""%~dp0frontend"" && python -m http.server 3101 --bind 127.0.0.1"
 
 echo Both startup commands were launched in separate terminal windows.
-echo Open http://127.0.0.1:3000 after the servers report that they are listening.
+echo Open http://127.0.0.1:3101 after the servers report that they are listening.
 endlocal

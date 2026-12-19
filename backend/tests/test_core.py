@@ -1,8 +1,9 @@
+from dataclasses import replace
 import copy
 import unittest
 
 from backend.app.agent import QLearningAgent, evaluate_agent, train_agent
-from backend.app.environment import BASE, SCENARIOS, RescueEnvironment
+from backend.app.environment import FULL_SUCCESS, RESCUE_REWARD, BASE, SCENARIOS, RescueEnvironment
 
 
 class FixedRandom:
@@ -19,7 +20,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(env.snapshot()["position"], list(BASE))
         transition = env.step("UP")
         self.assertEqual(transition["mission"]["position"], [3, 0])
-        self.assertEqual(transition["mission"]["energy"], env.spec.energy - 1)
+        self.assertEqual(transition["mission"]["energy_used"], 1)
         self.assertEqual(transition["mission"]["steps"], 1)
 
     def test_invalid_move_hits_boundary_and_consumes_step_and_energy(self):
@@ -27,8 +28,8 @@ class EnvironmentTests(unittest.TestCase):
         transition = env.step("LEFT")
         self.assertEqual(transition["mission"]["position"], list(BASE))
         self.assertEqual(transition["mission"]["invalid_actions"], 1)
-        self.assertEqual(transition["mission"]["energy"], env.spec.energy - 1)
-        self.assertEqual(transition["reward"], -4)
+        self.assertEqual(transition["mission"]["energy_used"], 1)
+        self.assertEqual(transition["reward"], -5)
 
     def test_obstacle_blocks_movement(self):
         env = RescueEnvironment(seed=1)
@@ -44,11 +45,11 @@ class EnvironmentTests(unittest.TestCase):
         transition = env.step("RIGHT")
         self.assertEqual(transition["mission"]["position"], [1, 2])
         self.assertEqual(transition["mission"]["hazards_encountered"], 1)
-        self.assertEqual(transition["mission"]["energy"], env.spec.energy - 3)
-        self.assertEqual(transition["reward"], -7)
+        self.assertEqual(transition["mission"]["energy_used"], 3)
+        self.assertEqual(transition["reward"], -10)
 
     def test_slip_changes_actual_move(self):
-        env = RescueEnvironment(seed=1)
+        env = RescueEnvironment(replace(SCENARIOS[0], slip=1), seed=1)
         env.position = (3, 0)
         env.rng = FixedRandom()
         transition = env.step("LEFT")
@@ -56,43 +57,44 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(transition["mission"]["last_event"], "Slip: up")
 
     def test_rescue_requires_unrescued_victim(self):
-        env = RescueEnvironment(seed=1)
-        env.position = env.spec.victims[0]
+        env = RescueEnvironment(1, seed=1)
+        env.position = env.layout.victims[0]
         first = env.step("RESCUE")
-        self.assertEqual(first["reward"], 34)
+        self.assertEqual(first["reward"], RESCUE_REWARD[env.victims[0].severity])
         self.assertEqual(first["mission"]["rescued_count"], 1)
         second = env.step("RESCUE")
-        self.assertEqual(second["reward"], -6)
+        self.assertEqual(second["reward"], -5)
         self.assertEqual(second["mission"]["invalid_actions"], 1)
 
     def test_off_victim_rescue_is_invalid(self):
         env = RescueEnvironment(seed=1)
         transition = env.step("RESCUE")
-        self.assertEqual(transition["reward"], -6)
+        self.assertEqual(transition["reward"], -5)
         self.assertEqual(transition["mission"]["rescued_count"], 0)
 
     def test_all_victims_terminate_successfully_and_reject_more_steps(self):
-        env = RescueEnvironment(seed=1)
-        env.position = env.spec.victims[0]
+        env = RescueEnvironment(1, seed=1)
+        env.position = env.layout.victims[0]
         env.step("RESCUE")
-        env.position = env.spec.victims[1]
+        env.position = env.layout.victims[1]
         final = env.step("RESCUE")
         self.assertTrue(final["terminated"])
         self.assertFalse(final["truncated"])
         self.assertTrue(final["mission"]["success"])
-        self.assertEqual(final["reward"], 79)
+        self.assertEqual(final["reward"], FULL_SUCCESS + RESCUE_REWARD[env.victims[1].severity])
         with self.assertRaises(RuntimeError):
             env.step("WAIT")
 
-    def test_energy_and_time_termination(self):
-        exhausted = RescueEnvironment(seed=1)
-        exhausted.energy = 1
-        result = exhausted.step("WAIT")
-        self.assertTrue(result["terminated"])
-        self.assertFalse(result["truncated"])
-        self.assertEqual(result["mission"]["energy"], 0)
+    def test_unlimited_energy_and_time_termination(self):
+        env = RescueEnvironment(seed=1)
+        env.victims[0].deadline = env.spec.limit + 1
+        for _ in range(25):
+            env.advance("RESCUE")
+        self.assertFalse(env.done)
+        self.assertEqual(env.energy_used, 50)
 
         timed = RescueEnvironment(seed=1)
+        timed.victims[0].deadline = timed.spec.limit + 1
         timed.steps = timed.spec.limit - 1
         result = timed.step("WAIT")
         self.assertFalse(result["terminated"])
@@ -160,11 +162,11 @@ class AgentTests(unittest.TestCase):
         result = evaluate_agent(agent, episodes=3, seed=31)
         self.assertEqual([row["scenario"] for row in result["results"]], [scenario.name for scenario in SCENARIOS])
         self.assertEqual(agent.q_values, before)
-        for row in result["results"]:
+        for row, spec in zip(result["results"], SCENARIOS):
             self.assertGreaterEqual(row["success_rate"], 0.0)
             self.assertLessEqual(row["success_rate"], 1.0)
             self.assertGreaterEqual(row["average_energy_used"], 0.0)
-            self.assertLessEqual(row["average_victims_rescued"], 2.0)
+            self.assertLessEqual(row["average_victims_rescued"], spec.victim_count)
 
     def test_training_and_evaluation_reject_empty_budgets(self):
         for operation in (lambda: train_agent(0), lambda: evaluate_agent(QLearningAgent(), 0)):

@@ -1,480 +1,346 @@
-const API_BASE = "http://127.0.0.1:8000";
-const API_TIMEOUT_MS = 120_000;
-
-const refreshButtons = [document.querySelector("#refresh-button"), document.querySelector("#check-again")];
-const serviceIndicator = document.querySelector("#service-indicator");
-const serviceStatus = document.querySelector("#service-status");
-const serviceName = document.querySelector("#service-name");
-const responseTime = document.querySelector("#response-time");
-const lastChecked = document.querySelector("#last-checked");
-const healthStateIcon = document.querySelector("#health-state-icon");
-const healthTitle = document.querySelector("#health-title");
-const healthDetail = document.querySelector("#health-detail");
-const healthPill = document.querySelector("#health-pill");
-const apiBadge = document.querySelector("#api-badge");
-const checkMessage = document.querySelector("#check-message");
-
-const scenarioSelect = document.querySelector("#scenario-select");
-const evaluationScenario = document.querySelector("#evaluation-scenario");
-const missionError = document.querySelector("#mission-error");
-const trainingError = document.querySelector("#training-error");
-const evaluationError = document.querySelector("#evaluation-error");
-const manualButtons = [...document.querySelectorAll("[data-mission-action]")];
-
+const API_BASE = "http://127.0.0.1:8101";
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const paths = {
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  chip: "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
+  bars: "M3 21h18M5 17v-6m6 6V3m6 14V7",
+  settings: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z",
+  reset: "M3 4v6h6M3 10a9 9 0 119 11 9 9 0 01-8-5",
+  box: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5m-9 5v10M8 5l9 5",
+  expand: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
+  pulse: "M2 12h5l3-9 4 18 3-9h5",
+  bot: "M5 7h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2ZM12 7V3H9m-1 9v2m8-2v2M1 12v4m22-4v4",
+  log: "M3 5l6 6-6 6m9 1h9",
+  play: "M6 4l13 8-13 8z",
+  pause: "M7 5h3v14H7zM14 5h3v14h-3z",
+  book: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
+  arrow: "M3 12h18m-7-7 7 7-7 7",
+  hazard: "M12 3L2 21h20zM12 10v4m0 3v.2",
+  star: "M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
+  steps: "M3 20v-5h6v-5h6V5h6",
+  energy: "M14 2L4 14h7l-1 8 10-12h-7z",
+  person: "M8 7a4 4 0 108 0 4 4 0 10-8 0M4 21q0-7 8-7t8 7",
+  check: "M3 12l6 6L21 5",
+  wall: "M4 4h16v16H4zM8 14l4-4m0 4 4-4",
+  clock: "M12 2a10 10 0 100 20 10 10 0 100-20M12 6v6l4 2",
+};
+function icon(name, color = "currentColor") {
+  const fill = ["play", "pause"].includes(name) ? "currentColor" : "none";
+  return `<svg aria-hidden="true" style="color:${colors[color] || color}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
+}
+$$("[data-i]").forEach((el) => (el.outerHTML = icon(el.dataset.i)));
 let scenarios = [];
-let activeMission = null;
-let isAgentTrained = false;
-let missionBusy = false;
-let agentRunning = false;
-let agentRunToken = 0;
+const levels = [],
+  modes = ["fixed", "random", "dynamic"];
+const title = (s) => s[0].toUpperCase() + s.slice(1);
+const policyLabel = (name) => (name === "all" ? "Train All" : name === "Ensemble" ? "Ensemble · vote" : name);
+const number = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+function options(el, items, label = title, chosen = el.value) {
+  el.replaceChildren(...items.map((v) => new Option(label(v), v)));
+  if (items.includes(chosen)) el.value = chosen;
+}
+function metric(label, value, symbol, color) {
+  return `<div class="metric"><span>${icon(symbol, color)}${label}</span><b>${value}</b></div>`;
+}
+function badge(id, text, kind = "") {
+  $(id).className = "badge " + kind;
+  $(id).textContent = text;
+}
 
-async function apiRequest(path, { method = "GET", body, timeout = API_TIMEOUT_MS } = {}) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
+let statusData,
+  mission,
+  online = false,
+  running = false,
+  busy = false,
+  syncing = false;
+let speed = 1,
+  timer,
+  page,
+  changing = false;
+const training = () => ["running", "cancelling"].includes(statusData?.job.status);
+function error(message = "") {
+  $("#error").textContent = message;
+  $("#error").hidden = !message;
+}
+async function api(route, payload) {
+  let response;
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    response = await fetch(API_BASE + "/api/" + route, {
+      method: payload ? "POST" : "GET",
       cache: "no-store",
-      signal: controller.signal,
+      headers: payload ? { "Content-Type": "application/json" } : {},
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(route === "comparison" ? 120000 : 20000),
     });
-    let payload;
-    try { payload = await response.json(); }
-    catch { throw new Error(`The backend returned an invalid response (HTTP ${response.status}).`); }
-    if (!response.ok) {
-      throw new Error(payload.message || payload.error || `Request failed with HTTP ${response.status}.`);
-    }
-    return payload;
-  } catch (error) {
-    if (error.name === "AbortError") throw new Error("The backend request timed out. Try again when the server is responsive.");
-    if (error instanceof TypeError) throw new Error("Could not reach the backend at 127.0.0.1:8000.");
-    throw error;
-  } finally {
-    clearTimeout(timeoutId);
+  } catch (e) {
+    online = false;
+    pause();
+    throw Error("Backend unavailable. Retrying the connection…");
   }
+  const result = await response.json();
+  if (result.error === "no_active_mission" && !payload) return {};
+  if (!response.ok) throw Error(result.message || "Request failed");
+  return result;
 }
-
-function setStatusVisual(status) {
-  const normalized = status === "online" ? "online" : status === "offline" ? "offline" : "pending";
-  serviceIndicator.className = `status-indicator ${normalized}`;
-  healthStateIcon.className = `health-state-icon ${normalized}-state`;
-  healthPill.className = `state-pill ${normalized}-pill`;
-  healthPill.textContent = normalized === "online" ? "OPERATIONAL" : normalized === "offline" ? "UNAVAILABLE" : "CHECKING";
-  const badgeIndicator = apiBadge.querySelector(".status-indicator");
-  badgeIndicator.className = `status-indicator ${normalized}`;
-  apiBadge.lastElementChild.textContent = normalized === "online" ? "Operational" : normalized === "offline" ? "Unavailable" : "Checking";
-}
-
-function setHealthLoading(isLoading) {
-  for (const button of refreshButtons) {
-    button.disabled = isLoading;
-    button.classList.toggle("is-loading", isLoading && button.id === "refresh-button");
-  }
-  if (isLoading) {
-    serviceStatus.textContent = "Checking";
-    healthTitle.textContent = "Connecting to backend";
-    healthDetail.textContent = "Waiting for a response from the health endpoint.";
-    setStatusVisual("pending");
-  }
-}
-
-async function checkBackend() {
-  setHealthLoading(true);
-  const startedAt = performance.now();
+async function attempt(task) {
+  error();
   try {
-    const payload = await apiRequest("/api/health", { timeout: 8000 });
-    const elapsed = Math.round(performance.now() - startedAt);
-    if (typeof payload.status !== "string" || typeof payload.service !== "string") throw new Error("Health response is missing status or service fields.");
-    const operational = payload.status.toLowerCase() === "ok";
-    serviceStatus.textContent = operational ? "Operational" : payload.status;
-    serviceName.textContent = payload.service;
-    responseTime.textContent = String(elapsed);
-    healthTitle.textContent = operational ? "Backend is responding" : "Backend reported a non-operational status";
-    healthDetail.textContent = `Service: ${payload.service} · API status: ${payload.status}`;
-    checkMessage.textContent = "Health data received from the live backend.";
-    setStatusVisual(operational ? "online" : "offline");
-  } catch (error) {
-    serviceStatus.textContent = "Unavailable";
-    serviceName.textContent = error.message;
-    responseTime.textContent = "—";
-    healthTitle.textContent = "Backend could not be verified";
-    healthDetail.textContent = error.message;
-    checkMessage.textContent = "The health check failed. You can retry when the backend is available.";
-    setStatusVisual("offline");
-  } finally {
-    lastChecked.textContent = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date());
-    setHealthLoading(false);
+    await task();
+  } catch (e) {
+    error(e.message);
   }
 }
-
-function showError(element, message) {
-  element.textContent = message;
-  element.hidden = false;
-}
-
-function clearError(element) {
-  element.textContent = "";
-  element.hidden = true;
-}
-
-function setMissionBusy(busy) {
-  missionBusy = busy;
-  syncMissionControls();
-}
-
-function syncMissionControls() {
-  const hasMission = Boolean(activeMission);
-  const missionOpen = hasMission && !activeMission.done;
-  scenarioSelect.disabled = missionBusy || scenarios.length === 0;
-  document.querySelector("#start-mission").disabled = missionBusy || scenarios.length === 0;
-  document.querySelector("#reset-mission").disabled = missionBusy || !hasMission;
-  for (const button of manualButtons) button.disabled = missionBusy || !missionOpen || agentRunning;
-  document.querySelector("#agent-step").disabled = missionBusy || !missionOpen || !isAgentTrained || agentRunning;
-  const runButton = document.querySelector("#agent-run");
-  runButton.textContent = agentRunning ? "Pause agent" : "Run agent";
-  runButton.disabled = !agentRunning && (missionBusy || !missionOpen || !isAgentTrained);
-  document.querySelector("#evaluate-button").disabled = missionBusy || !isAgentTrained;
-}
-
-function updateScenarioInfo() {
-  const scenario = scenarios.find((item) => String(item.id) === scenarioSelect.value);
-  if (!scenario) {
-    document.querySelector("#scenario-info").textContent = scenarios.length ? "Select a scenario to review its mission limits." : "Scenario information is unavailable.";
-    return;
+function navigate() {
+  page = ["training", "analytics"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "simulation";
+  if (page !== "simulation") {
+    pause();
+    $("#arena").classList.remove("big");
   }
-  document.querySelector("#scenario-info").textContent = `${scenario.dimensions[0]} × ${scenario.dimensions[1]} map · ${scenario.victims} victims · ${scenario.energy} energy · ${scenario.step_limit} step limit`;
+  $$("main section").forEach((s) => (s.hidden = s.id !== page));
+  $$("nav a").forEach((a) => a.classList.toggle("active", a.hash === "#" + page));
+  if (page === "simulation" && mission) { drawGrid(mission); updateScene(mission); }
+  if (statusData) attempt(sync);
 }
-
-async function loadScenarios() {
-  const payload = await apiRequest("/api/scenarios");
-  if (!Array.isArray(payload.scenarios)) throw new Error("Scenario response is missing the scenarios list.");
-  scenarios = payload.scenarios;
-  scenarioSelect.replaceChildren();
-  evaluationScenario.replaceChildren();
-  const allOption = document.createElement("option");
-  allOption.value = "";
-  allOption.textContent = "All scenarios";
-  evaluationScenario.append(allOption);
-  for (const scenario of scenarios) {
-    const option = document.createElement("option");
-    option.value = String(scenario.id);
-    option.textContent = `${scenario.name} · ${scenario.dimensions.join(" × ")}`;
-    scenarioSelect.append(option);
-    const evaluationOption = document.createElement("option");
-    evaluationOption.value = String(scenario.id);
-    evaluationOption.textContent = scenario.name;
-    evaluationScenario.append(evaluationOption);
+window.onhashchange = navigate;
+$$(".close").forEach((el) => (el.onclick = () => el.closest("dialog").close()));
+function levelLabel(name) {
+  const spec = scenarios.find((s) => s.name === name);
+  return spec ? name + " (" + spec.dimensions.join(" x ") + ")" : name;
+}
+options($("#map"), modes);
+for (const rate of [0.5, 1, 2, 4]) {
+  const button = document.createElement("button");
+  button.textContent = rate + "×";
+  button.setAttribute("aria-pressed", rate === 1);
+  button.onclick = () => {
+    speed = rate;
+    $$("#speed button").forEach((b) => b.setAttribute("aria-pressed", b === button));
+  };
+  $("#speed").append(button);
+}
+function controls() {
+  $("#connection").textContent = online ? "System online" : "Disconnected";
+  $("#connection").className = online ? "online" : "warn";
+  const blocked = !online || changing || training();
+  for (const el of $$(".controls select")) el.disabled = blocked || running || busy || !el.options.length;
+  $("#reset").disabled = blocked || busy;
+  const ready = mission?.algorithm && mission.model_id === statusData?.model_id;
+  $("#run").disabled = !running && (blocked || busy || !ready || mission.done);
+  $("#run").innerHTML =
+    icon(running ? "pause" : "play") +
+    (running ? "Pause" : mission?.steps && !mission.done ? "Resume" : "Start mission");
+  const state = !mission
+    ? "Standby"
+    : mission.done
+      ? mission.outcome
+      : running
+        ? "Running"
+        : mission.steps
+          ? "Paused"
+          : "Ready";
+  badge("#state", state, ["Ready", "Running", "Full success"].includes(state) ? "good" : "warn");
+  const notice = training()
+    ? "Training in progress. Simulation paused."
+    : !ready
+      ? "Train or load a model to start."
+      : mission.done
+        ? "Reset to start a new mission."
+        : "";
+  $("#notice").hidden = !notice;
+  $("#notice").textContent = notice;
+  if (statusData) reportControls();
+  else $$("#settings button,#evaluation button,#load").forEach((b) => (b.disabled = true));
+}
+function log(message) {
+  const entry = document.createElement("div"),
+    time = document.createElement("time");
+  time.textContent = new Date().toTimeString().slice(0, 8);
+  entry.append(time, message);
+  $("#log").prepend(entry);
+  if ($("#log").childElementCount > 60) $("#log").lastChild.remove();
+}
+function display(m, action) {
+  const previous = mission;
+  mission = m;
+  if (!action) {
+    $("#log").replaceChildren();
+    log(m.difficulty + " · " + title(m.map_type) + " map");
+    if (m.algorithm) log(policyLabel(m.algorithm) + " loaded");
+    log(m.steps ? "Restored mission" : m.last_event);
+  } else {
+    if (m.change_count > previous.change_count) log("Map changed · step " + m.steps);
+    const robot = m.robots?.findIndex((r, i) => r.path.length > previous.robots[i].path.length) ?? 0;
+    log(
+      "R" +
+        (robot + 1) +
+        " · " +
+        (m.last_event === title(action.toLowerCase()) ? m.last_event : action + " · " + m.last_event),
+    );
   }
-  scenarioSelect.disabled = scenarios.length === 0;
-  evaluationScenario.disabled = scenarios.length === 0;
-  if (scenarios.length) scenarioSelect.value = String(scenarios[0].id);
-  updateScenarioInfo();
-  syncMissionControls();
+  $("#size").textContent = m.dimensions.join(" × ");
+  $("#metrics").innerHTML = [
+    metric("Total reward", number(m.total_reward), "star", "amber"),
+    metric("Steps", m.steps + " <em>/ " + m.step_limit + "</em>", "steps", "blue"),
+    metric("Energy used", number(m.energy_used), "energy", "purple"),
+    metric("Hazard visits", m.hazards_encountered, "hazard", "orange"),
+    metric("Rescued", m.rescued_count + " <em>/ " + m.victims.length + "</em>", "check", "mint"),
+    metric("Remaining", m.remaining_victims, "person", "blue"),
+  ].join("");
+  $("#victims").innerHTML = m.victims.map((v) =>
+    `<div><b>V${v.id} &middot; ${v.severity}</b> &middot; ${v.status}<br>
+     <meter aria-label="Victim ${v.id} health" min="0" max="100" value="${v.health}"></meter>
+     ${number(v.health)}% &middot; ${v.remaining_time} ticks left</div>`
+  ).join("");
+  const bots = m.robots || [{ energy_used: m.energy_used, decisions: m.steps, reward: m.total_reward }];
+  $("#fleet").innerHTML = bots
+    .map(
+      (r, i) =>
+        `<div class="robot">${icon("bot", i ? "purple" : "blue")}<div><b>Robot R${i + 1}</b><span class="sub">${r.path ? r.path.length - 1 : r.decisions} steps · ${number(r.energy_used)} energy${r.rescues == null ? "" : " | " + r.rescues + " rescued | " + r.collisions + " collisions"}</span></div><code>${number(r.reward)} pts</code></div>`,
+    )
+    .join("");
+  $("#key").innerHTML = [
+    ["bot", "blue", "Robot"],
+    ["wall", "#94a4bb", "Wall"],
+    ["hazard", "amber", "Hazard"],
+    ["person", "mint", "Victim"],
+    ["check", "mint", "Rescued"],
+  ]
+    .map(([i, c, l]) => "<span>" + icon(i, c) + l + "</span>")
+    .join("");
+  if (m.map_type === "dynamic") $("#key").innerHTML += '<span class="warn">Dashed · moving</span>';
+  const config = statusData.config;
+  $("#model").innerHTML =
+    (config
+      ? `<b>${policyLabel(m.algorithm)} · ${number(config.episodes)} episodes</b><code>#${m.model_id}</code>`
+      : "<b>No trained model</b>") +
+    `<p>${m.adaptation?.events.length || 0} adaptation events · ${m.adaptation?.updates || 0} updates</p><a href="#training">Manage models ${icon("arrow")}</a>`;
+  drawGrid(m);
+  updateScene(m);
+  controls();
 }
-
-function renderMission(mission) {
-  activeMission = mission;
-  const empty = document.querySelector("#mission-empty");
-  const live = document.querySelector("#mission-live");
-  const badge = document.querySelector("#mission-badge");
-  if (!mission) {
-    empty.hidden = false;
-    live.hidden = true;
-    badge.textContent = "NO MISSION";
-    badge.className = "state-pill pending-pill";
-    syncMissionControls();
-    return;
-  }
-
-  empty.hidden = true;
-  live.hidden = false;
-  scenarioSelect.value = String(scenarios.find((item) => item.name === mission.scenario)?.id ?? "");
-  updateScenarioInfo();
-  document.querySelector("#map-scenario").textContent = mission.scenario;
-  document.querySelector("#map-dimensions").textContent = `${mission.dimensions[0]} × ${mission.dimensions[1]}`;
-  document.querySelector("#mission-victims").textContent = `${mission.rescued_count} / ${mission.victims.length}`;
-  document.querySelector("#mission-energy").textContent = `${mission.energy} / ${mission.max_energy}`;
-  document.querySelector("#mission-steps").textContent = `${mission.remaining_steps} / ${mission.step_limit}`;
-  document.querySelector("#mission-reward").textContent = Number(mission.total_reward).toFixed(0);
-  document.querySelector("#mission-event").textContent = mission.last_event;
-  const missionBadge = mission.done ? (mission.success ? "MISSION COMPLETE" : "MISSION ENDED") : "MISSION ACTIVE";
-  badge.textContent = missionBadge;
-  badge.className = `state-pill ${mission.done ? (mission.success ? "online-pill" : "offline-pill") : "online-pill"}`;
-  renderMap(mission);
-  syncMissionControls();
+function pause() {
+  if (running) log("Mission paused");
+  running = false;
+  clearTimeout(timer);
+  controls();
 }
-
-function renderMap(mission) {
-  const map = document.querySelector("#mission-map");
-  map.replaceChildren();
-  map.setAttribute("aria-label", `${mission.scenario} rescue map, ${mission.dimensions[0]} by ${mission.dimensions[1]}`);
-  const walls = new Set(mission.walls.map((point) => point.join(",")));
-  const hazards = new Set(mission.hazards.map((point) => point.join(",")));
-  const victims = mission.victims.map((victim) => ({ ...victim, key: victim.position.join(",") }));
-  const robotKey = mission.position.join(",");
-  const baseKey = mission.base.join(",");
-
-  for (let row = 0; row < mission.dimensions[0]; row += 1) {
-    for (let column = 0; column < mission.dimensions[1]; column += 1) {
-      const key = `${row},${column}`;
-      const cell = document.createElement("div");
-      cell.className = "map-cell";
-      cell.setAttribute("role", "gridcell");
-      const contents = [];
-      if (walls.has(key)) { cell.classList.add("wall"); contents.push("obstacle"); }
-      if (hazards.has(key)) { cell.classList.add("hazard"); contents.push("hazard"); }
-      if (key === baseKey) { cell.classList.add("base"); contents.push("base"); }
-      const tokens = document.createElement("span");
-      tokens.className = "map-tokens";
-      if (key === baseKey) tokens.append(makeToken("B", "base-token"));
-      for (const [index, victim] of victims.entries()) {
-        if (victim.key === key) {
-          tokens.append(makeToken(`V${index + 1}`, victim.rescued ? "victim rescued" : "victim"));
-          contents.push(victim.rescued ? `victim ${index + 1} rescued` : `victim ${index + 1}`);
-        }
-      }
-      if (key === robotKey) { tokens.append(makeToken("R", "robot")); contents.push("responder"); }
-      if (tokens.childElementCount) cell.append(tokens);
-      cell.setAttribute("aria-label", `Row ${row + 1}, column ${column + 1}${contents.length ? `: ${contents.join(", ")}` : ""}`);
-      map.append(cell);
-    }
-  }
-}
-
-function makeToken(label, className) {
-  const token = document.createElement("span");
-  token.className = `map-token ${className}`;
-  token.textContent = label;
-  return token;
-}
-
-async function loadMission() {
-  try {
-    const payload = await apiRequest("/api/mission");
-    if (!payload.mission) throw new Error("Mission response is missing the mission state.");
-    renderMission(payload.mission);
-  } catch (error) {
-    if (error.message === "Create a mission with POST /api/mission/reset") {
-      renderMission(null);
-      return;
-    }
-    if (error.message.includes("no_active_mission")) {
-      renderMission(null);
-      return;
-    }
-    showError(missionError, error.message);
-    renderMission(null);
-  }
-}
-
 async function resetMission() {
-  clearError(missionError);
-  agentRunToken += 1;
-  agentRunning = false;
-  syncMissionControls();
-  setMissionBusy(true);
+  if (busy || training() || !online) throw Error("Mission unavailable");
+  pause();
+  busy = true;
+  controls();
   try {
-    const selected = scenarios.find((item) => String(item.id) === scenarioSelect.value);
-    if (!selected) throw new Error("Choose a scenario before starting a mission.");
-    const payload = await apiRequest("/api/mission/reset", { method: "POST", body: { scenario: selected.id } });
-    renderMission(payload.mission);
-  } catch (error) {
-    showError(missionError, error.message);
+    const result = await api("mission/reset", {
+      online: ({online: true, fixed: false})[$("#deploymentMode").value],
+      scenario: $("#level").value,
+      map_type: $("#map").value,
+      algorithm: $("#policy").value,
+      model_id: statusData.model_id,
+    });
+    display(result.mission);
+  } catch (e) {
+    mission = null;
+    throw e;
   } finally {
-    setMissionBusy(false);
+    busy = false;
+    controls();
   }
 }
-
-async function performMissionStep(path, body) {
-  clearError(missionError);
-  setMissionBusy(true);
+async function tick() {
+  if (!running) return;
+  busy = true;
   try {
-    const result = await apiRequest(path, { method: "POST", body });
-    renderMission(result.mission);
-    const reward = Number(result.reward);
-    document.querySelector("#mission-event").textContent = `${result.action} · reward ${reward >= 0 ? "+" : ""}${reward.toFixed(0)} · ${result.mission.last_event}`;
-    return result;
-  } catch (error) {
-    showError(missionError, error.message);
-    if (error.message.toLowerCase().includes("mission") && (error.message.toLowerCase().includes("ended") || error.message.toLowerCase().includes("reset"))) await loadMission();
-    return null;
+    const result = await api("mission/agent-step", {
+      algorithm: mission.algorithm,
+      model_id: mission.model_id,
+      steps: mission.steps,
+    });
+    if (result.mission.done) running = false;
+    display(result.mission, result.action);
+  } catch (e) {
+    pause();
+    error(e.message);
   } finally {
-    setMissionBusy(false);
+    busy = false;
+    controls();
   }
+  if (running) timer = setTimeout(tick, 460 / speed);
 }
-
-async function loadAgent() {
-  const payload = await apiRequest("/api/agent");
-  if (!payload.agent) throw new Error("Agent status response is missing the agent field.");
-  renderAgent(payload.agent);
+function start() {
+  if (running) return;
+  if ($("#run").disabled || page !== "simulation")
+    throw Error("Start unavailable. Check the model and mission state.");
+  running = true;
+  controls();
+  log(mission.steps ? "Mission resumed" : "Mission started");
+  void tick();
 }
+$("#run").onclick = () => attempt(running ? pause : start);
+$("#reset").onclick = () => attempt(resetMission);
+$$(".controls select").forEach((el) => (el.onchange = () => attempt(resetMission)));
+$("#expand").onclick = () => $("#arena").classList.toggle("big");
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#arena").classList.remove("big");
+});
+new ResizeObserver(() => {
+  if (mission) { drawGrid(mission); resizeScene(); }
+}).observe($("#field"));
 
-function renderAgent(agent) {
-  isAgentTrained = Boolean(agent.trained);
-  const indicator = document.querySelector("#agent-indicator");
-  indicator.className = `status-indicator ${isAgentTrained ? "online" : "pending"}`;
-  document.querySelector("#agent-status-title").textContent = isAgentTrained ? `${agent.algorithm} ready` : "Agent has not been trained";
-  const successRate = typeof agent.last_training_success_rate === "number" ? ` · latest training-window success ${(agent.last_training_success_rate * 100).toFixed(1)}%` : "";
-  document.querySelector("#agent-status-detail").textContent = isAgentTrained
-    ? `${agent.training_episodes} training episodes · ${agent.states_learned} states learned${successRate} · in-memory policy`
-    : "Train the policy before running or evaluating the agent.";
-  document.querySelector("#agent-ready-label").textContent = isAgentTrained ? `${agent.training_episodes} episodes trained` : "Train the agent first";
-  syncMissionControls();
-}
-
-async function handleTraining(event) {
-  event.preventDefault();
-  clearError(trainingError);
-  const episodes = Number(document.querySelector("#training-episodes").value);
-  const seed = Number(document.querySelector("#training-seed").value);
-  if (!Number.isInteger(episodes) || episodes < 1 || episodes > 20_000 || !Number.isInteger(seed)) {
-    showError(trainingError, "Episodes must be from 1 to 20,000 and the seed must be an integer.");
-    return;
-  }
-  const button = document.querySelector("#train-button");
-  button.disabled = true;
-  button.textContent = "Training…";
-  clearResults("Training a new policy. Evaluate it to view updated results.");
-  document.querySelector("#agent-status-title").textContent = `Training Q-Learning · ${episodes} episodes`;
-  document.querySelector("#agent-status-detail").textContent = "The backend is running the training episodes. This may take a moment.";
+async function sync() {
+  if (syncing || changing) return;
+  syncing = true;
   try {
-    const payload = await apiRequest("/api/agent/train", { method: "POST", body: { episodes, seed }, timeout: API_TIMEOUT_MS });
-    renderAgent(payload.agent);
-  } catch (error) {
-    showError(trainingError, error.message);
-    try { await loadAgent(); } catch { /* Preserve the original training error. */ }
-  } finally {
-    button.disabled = false;
-    button.textContent = "Train Q-Learning";
-  }
-}
-
-async function handleEvaluation(event) {
-  event.preventDefault();
-  clearError(evaluationError);
-  clearError(evaluationError);
-  const episodes = Number(document.querySelector("#evaluation-episodes").value);
-  const seed = Number(document.querySelector("#evaluation-seed").value);
-  if (!Number.isInteger(episodes) || episodes < 1 || episodes > 1000 || !Number.isInteger(seed)) {
-    showError(evaluationError, "Episodes must be from 1 to 1,000 and the seed must be an integer.");
-    return;
-  }
-  const body = { episodes, seed };
-  if (evaluationScenario.value !== "") body.scenario = Number(evaluationScenario.value);
-  const button = document.querySelector("#evaluate-button");
-  button.disabled = true;
-  button.textContent = "Evaluating…";
-  try {
-    const result = await apiRequest("/api/agent/evaluate", { method: "POST", body });
-    renderResults(result);
-  } catch (error) {
-    showError(evaluationError, error.message);
-  } finally {
-    button.textContent = "Evaluate policy";
-    syncMissionControls();
-  }
-}
-
-function renderResults(result) {
-  if (!Array.isArray(result.results)) throw new Error("Evaluation response is missing its results list.");
-  const body = document.querySelector("#results-body");
-  body.replaceChildren();
-  for (const item of result.results) {
-    const row = document.createElement("tr");
-    const values = [
-      item.scenario,
-      item.episodes,
-      `${(item.success_rate * 100).toFixed(1)}%`,
-      Number(item.average_reward).toFixed(1),
-      Number(item.average_steps).toFixed(1),
-      Number(item.average_energy_used).toFixed(1),
-      Number(item.average_hazards).toFixed(2),
-      Number(item.average_victims_rescued).toFixed(2),
-    ];
-    for (const [index, value] of values.entries()) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      if (index === 2) cell.className = item.success_rate > 0 ? "result-success" : "result-failure";
-      row.append(cell);
+    const data = await api("training");
+    const reconnect = !online || data.instance_id !== statusData?.instance_id;
+    if (reconnect) {
+      scenarios = (await api("scenarios")).scenarios;
+      levels.splice(0, levels.length, ...scenarios.map((s) => s.name));
+      options($("#level"), levels, levelLabel, $("#level").value || "Hard");
+      options($("#difficulty"), levels, levelLabel);
+      options($('[name="difficulty"]'), levels, levelLabel);
+      error();
     }
-    body.append(row);
-  }
-  document.querySelector("#results-caption").textContent = `${result.algorithm} · seed ${result.seed}`;
-  document.querySelector("#results-empty").hidden = true;
-  document.querySelector("#results-table-wrap").hidden = false;
-  clearError(evaluationError);
-}
-
-function clearResults(message = "Train the agent, then evaluate it to populate results from the backend.") {
-  document.querySelector("#results-body").replaceChildren();
-  document.querySelector("#results-table-wrap").hidden = true;
-  const empty = document.querySelector("#results-empty");
-  empty.textContent = message;
-  empty.hidden = false;
-  document.querySelector("#results-caption").textContent = "No evaluation run yet";
-}
-
-function wait(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-async function toggleAgentRun() {
-  if (agentRunning) {
-    agentRunning = false;
-    agentRunToken += 1;
-    syncMissionControls();
-    return;
-  }
-  if (!activeMission || activeMission.done || !isAgentTrained) return;
-  agentRunning = true;
-  const token = ++agentRunToken;
-  syncMissionControls();
-  while (agentRunning && token === agentRunToken && activeMission && !activeMission.done) {
-    const result = await performMissionStep("/api/mission/agent-step", {});
-    if (!result || result.terminated || result.truncated) break;
-    await wait(300);
-  }
-  if (token === agentRunToken) agentRunning = false;
-  syncMissionControls();
-}
-
-function updateNavigation() {
-  const target = window.location.hash || "#overview";
-  for (const link of document.querySelectorAll(".nav-item")) {
-    const active = link.getAttribute("href") === target;
-    link.classList.toggle("active", active);
-    if (active) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+    online = true;
+    const changed = data.model_id !== statusData?.model_id;
+    const finished = training() && !["running", "cancelling"].includes(data.job.status);
+    if ((changed && busy) || changing) return;
+    statusData = data;
+    if (training() || changed || reconnect) pause();
+    if (changed || reconnect || finished) await updateLibrary();
+    if ((changed || reconnect || !mission) && !busy) {
+      const saved = (await api("mission")).mission;
+      const restore =
+        saved &&
+        (saved.model_id ?? null) === data.model_id &&
+        (!saved.algorithm || data.available.includes(saved.algorithm));
+      options($("#policy"), data.available, policyLabel, restore ? saved.algorithm : data.agent.algorithm);
+      $("#policy").setAttribute("aria-description", data.model_id || "No model loaded");
+      if (restore) {
+        $("#level").value = saved.difficulty;
+        $("#map").value = saved.map_type;
+        if (saved.algorithm) $("#deploymentMode").value = saved.online ? "online" : "fixed";
+        display(saved);
+      } else if (!training()) await resetMission();
+    }
+    if (page !== "simulation") await updateReports();
+    if (data.job.status === "failed") error(data.job.error);
+  } finally {
+    syncing = false;
+    controls();
   }
 }
-
-scenarioSelect.addEventListener("change", updateScenarioInfo);
-document.querySelector("#start-mission").addEventListener("click", resetMission);
-document.querySelector("#reset-mission").addEventListener("click", resetMission);
-for (const button of manualButtons) {
-  button.addEventListener("click", () => performMissionStep("/api/mission/step", { action: button.dataset.missionAction }));
-}
-document.querySelector("#agent-step").addEventListener("click", () => performMissionStep("/api/mission/agent-step", {}));
-document.querySelector("#agent-run").addEventListener("click", toggleAgentRun);
-document.querySelector("#training-form").addEventListener("submit", handleTraining);
-document.querySelector("#evaluation-form").addEventListener("submit", handleEvaluation);
-for (const button of refreshButtons) button.addEventListener("click", checkBackend);
-window.addEventListener("hashchange", updateNavigation);
-
-async function initializeDashboard() {
-  const results = await Promise.allSettled([loadScenarios(), loadAgent(), loadMission()]);
-  if (results[0].status === "rejected") {
-    document.querySelector("#scenario-info").textContent = results[0].reason.message;
-    showError(missionError, results[0].reason.message);
-  }
-  if (results[1].status === "rejected") {
-    document.querySelector("#agent-status-title").textContent = "Agent status unavailable";
-    document.querySelector("#agent-status-detail").textContent = results[1].reason.message;
-  }
-  syncMissionControls();
-}
-
-updateNavigation();
-checkBackend();
-initializeDashboard();
+window.addEventListener("DOMContentLoaded", () => {
+  navigate();
+  controls();
+  const poll = async () => {
+    try {
+      await sync();
+    } catch (e) {
+      error(e.message);
+    }
+    setTimeout(poll, training() ? 600 : 2500);
+  };
+  void poll();
+});
