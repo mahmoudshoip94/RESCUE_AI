@@ -44,7 +44,7 @@ The [Route Q report](docs/ROUTE_Q.md) explains the method, measured results and 
 
 Train one or two autonomous responders to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 
-[Development handoff](docs/V3_HANDOFF.md) · [Dashboard guide and screenshots](docs/V3_PHASE_4.md) · [Phase 3 results and setup](docs/V3_PHASE_3.md) · [Phase 2 training API and experiments](docs/V3_PHASE_2.md) · [Phase 1 engine](docs/V3_PHASE_1.md) · [Historical V2 baseline](docs/BASELINE_V2.md) · [Changelog](CHANGELOG.md)
+[Route Q report](docs/ROUTE_Q.md) · [3D verification](docs/TEST_3D.md) · [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) · [Changelog](CHANGELOG.md)
 
 Each action advances one mission tick, including each individual cooperative turn. Rescue on the deadline tick counts before expiration. A rescued victim retains their health at rescue. Full success requires every victim alive. Evaluation also reports partial rescues, failures and rescue rates for each severity.
 
@@ -98,4 +98,4 @@ All 69 tests passed on Linux at the Phase 4 checkpoint. With optional Playwright
 
 ## Historical scope
 
-The proposal, report, slides, preview image, demo guide and original traceability file in `docs/` describe plans or earlier work. Their model counts, screenshots and results do not establish current functionality.
+The proposal, report, slides and demo guide in `docs/` describe submission material and earlier work. Their model counts and results do not establish current functionality.

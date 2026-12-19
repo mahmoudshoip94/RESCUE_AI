@@ -21,7 +21,6 @@ tmp/
 temp/
 
 # Generated training artifacts
-models/
 checkpoints/
 artifacts/
 results/
