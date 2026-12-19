@@ -8,7 +8,7 @@ const colors = {
   red: "#ff7178",
 };
 function drawGrid(m) {
-  const canvas = document.querySelector("canvas");
+  const canvas = document.querySelector("#grid2d");
   const field = canvas.parentElement;
   const n = m.dimensions[0];
   const side = Math.min(field.clientWidth, field.clientHeight);

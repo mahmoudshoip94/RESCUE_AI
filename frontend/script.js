@@ -1,4 +1,4 @@
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE = "http://127.0.0.1:8101";
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -100,7 +100,7 @@ function navigate() {
   }
   $$("main section").forEach((s) => (s.hidden = s.id !== page));
   $$("nav a").forEach((a) => a.classList.toggle("active", a.hash === "#" + page));
-  if (page === "simulation" && mission) drawGrid(mission);
+  if (page === "simulation" && mission) { drawGrid(mission); updateScene(mission); }
   if (statusData) attempt(sync);
 }
 window.onhashchange = navigate;
@@ -217,6 +217,7 @@ function display(m, action) {
       : "<b>No trained model</b>") +
     `<p>${m.adaptation?.events.length || 0} adaptation events · ${m.adaptation?.updates || 0} updates</p><a href="#training">Manage models ${icon("arrow")}</a>`;
   drawGrid(m);
+  updateScene(m);
   controls();
 }
 function pause() {
@@ -284,7 +285,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") $("#arena").classList.remove("big");
 });
 new ResizeObserver(() => {
-  if (mission) drawGrid(mission);
+  if (mission) { drawGrid(mission); resizeScene(); }
 }).observe($("#field"));
 
 async function sync() {

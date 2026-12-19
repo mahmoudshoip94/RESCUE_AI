@@ -47,17 +47,19 @@ class ResponderTests(unittest.TestCase):
         policy = RescuePolicy("Hierarchical", 7, 1., .5)
         team = Responders(env, policy, random.Random(7))
         key = goal_key(env)
-        policy.high[0].q_values[key][1] = 6
-        low = local_key(env, 1)
-        policy.low[0].q_values[low][5] = 4
+        nearest, = team.available(0)
+        policy.high[0].q_values[key][nearest] = 6
         team.step(learn=True)
-        self.assertEqual(team.options[0].goal, 1)
-        team.step(learn=True)
-        self.assertEqual(policy.low[0].values(low)[5], 1)
-        policy.high[0].q_values[goal_key(env)][1] = 6
+        self.assertEqual(team.options[0].goal, nearest)
+        low, action, reward = team.pending[0]
+        team._update_low(0, True, True)
+        self.assertEqual(policy.low[0].values(low)[action], reward)
+        team.options[0].value = -1.5
+        team.options[0].elapsed = 2
+        following, = team.available(0)
+        policy.high[0].q_values[goal_key(env)][following] = 6
         team._finish(0, True)
-        # Two waits followed by a discounted option bootstrap.
-        self.assertEqual(policy.high[0].values(key)[1], -1 - .5 + .25 * 6)
+        self.assertEqual(policy.high[0].values(key)[nearest], -1.5 + .25 * 6)
 
     def test_rescue_terminates_option_and_rewards_both_levels(self):
         env = RescueEnvironment(0)
@@ -76,11 +78,17 @@ class ResponderTests(unittest.TestCase):
         env = RescueEnvironment(1)
         policy = RescuePolicy("Cooperative", 3, .25, .96)
         team = Responders(env, policy, random.Random(3))
+        self.assertNotEqual(team.positions[0], team.positions[1])
+        # Arrange adjacent robots to exercise a collision from any starting layout.
+        row, col = team.positions[0]
+        team.positions[1] = next((row+dr, col+dc) for dr, dc in MOVES
+                                 if env.spec.contains((row+dr, col+dc)) and (row+dr, col+dc) not in env.walls)
         initial = team.positions.copy()
         direction = MOVES.index(tuple(b-a for a, b in zip(*initial)))
-        with patch.object(team, "choose", side_effect=[0, direction, 1, 5]):
+        with patch.object(team, "choose", side_effect=lambda table, state, actions, epsilon: actions[0]), \
+                patch.object(team, "actions", side_effect=[[direction], [5]]):
             self.assertEqual(team.step(learn=True), (ACTIONS[direction], -5))
-            self.assertEqual(team.available(1), [1])
+            self.assertNotIn(team.options[0].goal, team.available(1))
             self.assertEqual(team.step(learn=True), ("WAIT", -1))
         self.assertEqual(team.positions, initial)
         self.assertEqual(team.collisions, [1, 0])

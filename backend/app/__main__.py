@@ -1,6 +1,7 @@
 """Run the local rescue API with ``python -m backend.app``."""
 
 import json
+import os
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
@@ -16,8 +17,8 @@ from .environment import SCENARIOS, RescueEnvironment
 # Preserve the cloud launcher import while serving concurrent requests.
 HTTPServer = ThreadingHTTPServer
 HOST = "127.0.0.1"
-PORT = 8000
-FRONTEND_ORIGIN = "http://127.0.0.1:3000"
+PORT = int(os.environ.get("RESCUE_API_PORT", "8101"))
+FRONTEND_ORIGIN = os.environ.get("RESCUE_FRONTEND_ORIGIN", "http://127.0.0.1:3101")
 MAX_REQUEST_BYTES = 16_384
 
 active_mission = None
@@ -235,7 +236,7 @@ def main():
         ) from exc
 
     print(f"Backend listening at http://{HOST}:{PORT}", flush=True)
-    print("Health endpoint: http://127.0.0.1:8000/api/health", flush=True)
+    print(f"Health endpoint: http://{HOST}:{PORT}/api/health", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

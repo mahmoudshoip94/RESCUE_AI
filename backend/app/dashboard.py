@@ -31,16 +31,19 @@ def comparison(jobs, model_id, index, map_type, episodes, seed=9000, mode="Froze
     seen = set()
     # Reconstruct initial layouts from the exact training seeds, including older bundles.
     layouts = set()
+    fixed_seen = set()
     for row in history:
         name = row["algorithm"]
         duration[name] = row["seconds"]
         if row["difficulty"] == difficulty:
             seen.add(name)
-            if config.map_type != "fixed":
-                layouts.add(row["seed"])
-    if seen and config.map_type == "fixed":
-        layouts.add(None)
-    trained = {geometry(RescueEnvironment(index, s, map_type=config.map_type)) for s in layouts}
+            actual = ("fixed" if (row["episode"] - 1) % 2 == 0 else "random") if config.map_type == "mixed" else config.map_type
+            if actual == "fixed":
+                fixed_seen.add(name)
+                layouts.add(("fixed", None))
+            else:
+                layouts.add((actual, row["seed"]))
+    trained = {geometry(RescueEnvironment(index, seed, map_type=kind)) for kind, seed in layouts}
     if map_type != "fixed":
         # Reject the whole common evaluation block on any overlap, even across learners.
         for attempt in range(50):
@@ -53,7 +56,7 @@ def comparison(jobs, model_id, index, map_type, episodes, seed=9000, mode="Froze
     rows = []
     for name, agent in models.items():
         members = [a.name for a in getattr(agent, "members", (agent,))]
-        familiar = map_type == config.map_type == "fixed" and seen.issuperset(members)
+        familiar = map_type == "fixed" and fixed_seen.issuperset(members)
         # A generated training layout may also match the fixed benchmark by chance.
         overlap = map_type == "fixed" and geometry(RescueEnvironment(index)) in trained
         group = "Familiar" if familiar else "Shared layout" if overlap else "Held-out"

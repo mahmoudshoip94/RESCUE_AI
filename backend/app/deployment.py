@@ -12,13 +12,14 @@ from .agent import Ensemble, SarsaAgent, encode, greedy
 from .environment import ACTIONS
 from .jobs import FORMAT, pack, unpack
 from .rescue import RescuePolicy, Responders
+from .route import RouteQAgent, route_actions
 
 
 class Deployment:
     def __init__(self, env, policy, seed=None, *, directory=None, model_id=None, online=None, epsilon=None):
         self.env, self.base = env, policy
         self.rng = random.Random(seed)
-        self.online = env.map_type == "dynamic" if online is None else online
+        self.online = (env.map_type == "dynamic" or policy.name == "Cooperative") if online is None else online
         self.epsilon = (.08 if self.online else 0.) if epsilon is None else epsilon
         self.events = []
         self.updates = 0
@@ -83,14 +84,16 @@ class Deployment:
         else:
             key = encode(env, self.base.representation)
             allowed = env.allowed_actions()
-            index = self.pending if self.pending is not None else self.choose(key, allowed, epsilon)
+            index = (self.memory.select_for(env, epsilon, self.rng) if isinstance(self.memory, RouteQAgent)
+                     else self.pending if self.pending is not None else self.choose(key, allowed, epsilon))
             self.pending = None
             action = ACTIONS[index]
             reward = env.advance(action)
             if adapting:
                 learning_reward = env.learning_reward
                 following = encode(env, self.base.representation)
-                mask = env.allowed_actions() if not env.done else ()
+                mask = ((route_actions(env) if isinstance(self.memory, RouteQAgent) else env.allowed_actions())
+                        if not env.done else ())
                 # SARSA bootstraps from the action actually executed next, including a team vote.
                 if mask and any(isinstance(a, SarsaAgent) for a in self.learners):
                     self.pending = self.choose(following, mask, epsilon)

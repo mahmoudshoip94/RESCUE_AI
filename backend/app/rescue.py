@@ -1,10 +1,12 @@
 """Option control and alternating turns in a single shared rescue mission."""
 
 from dataclasses import dataclass
+from collections import deque
 import random
 
 from .agent import Policy, QLearningAgent, greedy
 from .environment import ACTIONS, MOVES
+from .route import distances
 
 OPTION_LIMIT = 12
 ADVANCED = ("Hierarchical", "Cooperative")
@@ -38,6 +40,26 @@ def goal_key(env):
 
 def remaining(env):
     return [i for i in range(env.spec.victim_count) if env.victims[i].status == "Waiting"]
+
+
+def second_start(env, start):
+    """Place the second responder far away in the same reachable area."""
+    distance = {start: 0}
+    queue = deque([start])
+    while queue:
+        row, col = queue.popleft()
+        for dr, dc in MOVES:
+            cell = row + dr, col + dc
+            if env.spec.contains(cell) and cell not in env.walls and cell not in distance:
+                distance[cell] = distance[row, col] + 1
+                queue.append(cell)
+    candidates = [cell for cell in distance if cell != start and cell not in env.layout.victims]
+    if not candidates:
+        candidates = [cell for cell in distance if cell != start]
+    if not candidates:
+        raise ValueError("The map needs two connected cells for Cooperative mode")
+    safe = [cell for cell in candidates if cell not in env.hazards]
+    return max(safe or candidates, key=lambda cell: (distance[cell], cell))
 
 
 class RescuePolicy(Policy):
@@ -82,10 +104,7 @@ class Responders:
         self.decisions = [0] * policy.count
         self.positions = [env.position]
         if policy.count == 2:
-            # Spawn on an adjacent open cell so both robots start in the same component.
-            r, c = env.position
-            candidates = [(r+dr, c+dc) for dr, dc in MOVES]
-            self.positions.append(next(p for p in candidates if env.spec.contains(p) and p not in env.walls))
+            self.positions.append(second_start(env, env.position))
         self.paths = [[cell] for cell in self.positions]
         self.energy = [0.] * policy.count
         self.rewards = [0.] * policy.count
@@ -95,7 +114,22 @@ class Responders:
     def available(self, index):
         goals = remaining(self.env)
         reserved = {opt.goal for j, opt in enumerate(self.options) if j != index and opt}
-        return [goal for goal in goals if goal not in reserved] or goals
+        goals = [goal for goal in goals if goal not in reserved] or goals
+        env = self.env
+        costs = []
+        for goal in goals:
+            victim = env.victims[goal]
+            teammate = self.positions[1-index] if self.policy.count == 2 else None
+            blocked = frozenset(env.walls | ({teammate} if teammate != victim.position and teammate is not None else set()))
+            field = distances(env.spec.rows, env.spec.columns, blocked,
+                              frozenset(env.hazards), victim.position)
+            distance = field.get(self.positions[index])
+            if distance:
+                costs.append((distance, goal))
+        if not costs:
+            return goals
+        nearest = min(distance for distance, _ in costs)
+        return [goal for distance, goal in costs if distance == nearest]
 
     def choose(self, table, state, actions, epsilon):
         if epsilon and self.rng.random() < epsilon:
@@ -127,10 +161,22 @@ class Responders:
         self.pending[index] = None
 
     def actions(self, index):
-        # Options terminate at the selected victim. RESCUE still has to be learned.
-        if self.env.position == self.env.layout.victims[self.options[index].goal]:
-            return self.env.allowed_actions()
-        return [0, 1, 2, 3, 5]
+        # Restrict low level choices to shortest safe routes when one exists.
+        env = self.env
+        goal = env.layout.victims[self.options[index].goal]
+        if env.position == goal:
+            return [4]
+        blocked = frozenset(env.walls | (env.occupied - {goal}))
+        hazards = frozenset(env.hazards)
+        costs = distances(env.spec.rows, env.spec.columns, blocked, hazards, goal)
+        current = costs.get(env.position)
+        moves = []
+        for action, (dr, dc) in enumerate(MOVES):
+            cell = env.position[0] + dr, env.position[1] + dc
+            following = costs.get(cell)
+            if cell not in blocked and following and current == (following[0] + 1, following[1] + int(cell in hazards)):
+                moves.append(action)
+        return moves or [0, 1, 2, 3, 5]
 
     def _observe(self, index):
         self.env.position = self.positions[index]
@@ -142,6 +188,10 @@ class Responders:
             raise RuntimeError("Mission finished")
         i = env.steps % self.policy.count
         self._observe(i)
+        # Reconsider the target on each turn as robots and terrain move.
+        if self.options[i] and self.options[i].goal not in self.available(i):
+            self._update_low(i, learn, True)
+            self._finish(i, learn)
         self._update_low(i, learn, False)
         if self.options[i] is None:
             state = goal_key(env)

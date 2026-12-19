@@ -9,6 +9,7 @@ from time import perf_counter
 from .agent import LEARNERS, STATE_VERSION, Ensemble, SarsaAgent, TransferAgent, encode, greedy, probability
 from .curriculum import Curriculum
 from .rescue import ADVANCED, RescuePolicy, Responders
+from .route import RouteQAgent, route_actions
 from .environment import SEVERITIES, ACTIONS, SCENARIOS, RescueEnvironment
 
 MODES = ("fixed", "random", "dynamic", "mixed")
@@ -46,7 +47,7 @@ class Config:
         if (self.difficulty_mode == "balanced") != (self.difficulty == "all"):
             raise ValueError("Balanced training uses all difficulties; fixed and adaptive require a named level")
         validate_budget(self.episodes, self.seed, 20_000)
-        if self.algorithm not in (*LEARNERS, *ADVANCED, TransferAgent.name, "all", "Responders"):
+        if self.algorithm not in (*LEARNERS, *ADVANCED, TransferAgent.name, RouteQAgent.name, "all", "Responders"):
             raise ValueError("Unknown algorithm")
         if self.difficulty not in (*DIFFICULTIES, "all") or self.map_type not in MODES:
             raise ValueError("Invalid difficulty or map_type")
@@ -68,7 +69,8 @@ class Cancelled(Exception):
 
 def learn_episode(agent, env, epsilon, cancelled):
     state = encode(env, agent.representation)
-    action = agent.select_action(state, env.allowed_actions(), epsilon)
+    action = (agent.select_for(env, epsilon) if isinstance(agent, RouteQAgent)
+              else agent.select_action(state, env.allowed_actions(), epsilon))
     while True:
         if cancelled():
             raise Cancelled()
@@ -78,7 +80,7 @@ def learn_episode(agent, env, epsilon, cancelled):
             agent.update(state, action, reward, None, True, [])
             return
         following = encode(env, agent.representation)
-        allowed = env.allowed_actions()
+        allowed = route_actions(env) if isinstance(agent, RouteQAgent) else env.allowed_actions()
         # SARSA must execute the same action it sampled for the target.
         next_action = None
         if isinstance(agent, SarsaAgent):
@@ -86,11 +88,14 @@ def learn_episode(agent, env, epsilon, cancelled):
         agent.update(state, action, reward, following, False, allowed,
                      next_action=next_action, epsilon=epsilon)
         state = following
-        action = next_action if next_action is not None else agent.select_action(state, allowed, epsilon)
+        action = (next_action if next_action is not None else agent.select_for(env, epsilon)
+                  if isinstance(agent, RouteQAgent) else agent.select_action(state, allowed, epsilon))
 
 
 def make_agent(config, representation=STATE_VERSION):
     args = config.seed, config.alpha, config.gamma
+    if config.algorithm == RouteQAgent.name:
+        return RouteQAgent(*args)
     if config.algorithm in ADVANCED:
         return RescuePolicy(config.algorithm, *args)
     if config.algorithm == TransferAgent.name:
@@ -215,6 +220,11 @@ def evaluate(agent, episodes=100, seed=9000, scenario_ids=None, map_type="fixed"
                 while not env.done:
                     team.step()
             while not env.done:
+                if isinstance(agent, RouteQAgent):
+                    key = encode(env, agent.representation)
+                    seen += key in agent.q_values
+                    env.advance(ACTIONS[agent.select_for(env, rng=rng)])
+                    continue
                 key = encode(env, agent.representation)
                 members = getattr(agent, "members", (agent,))
                 seen += any(key in member.q_values for member in members)

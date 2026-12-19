@@ -6,7 +6,7 @@ const palette = {
   Ensemble: colors.orange,
 };
 const fields = [
-  ["algorithm", "Algorithm", ["all", "Responders", ...learners, "Hierarchical", "Cooperative", "Transfer Q"]],
+  ["algorithm", "Algorithm", ["all", "Responders", ...learners, "Hierarchical", "Cooperative", "Transfer Q", "Route Q"]],
   ["difficulty_mode", "Difficulty mode", ["balanced", "fixed", "adaptive"]],
   ["difficulty", "Difficulty / starting level", levels],
   ["map_type", "Map type", [...modes, "mixed"]],

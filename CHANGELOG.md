@@ -1,5 +1,25 @@
 # Changelog
 
+## Separate responder starts
+
+- Place Cooperative robots in distinct reachable cells, choosing the second start by walking distance.
+- Update requirements traceability to reference the current implementation.
+- Guide hierarchical actions along reachable routes and prioritize goals by deadline slack.
+- Train and evaluate a new Cooperative bundle with the revised starting positions.
+
+## Cooperative online learning
+
+- Trained and saved a two robot hierarchical Cooperative bundle.
+- Enabled online learning automatically for Cooperative deployment.
+- Documented model selection and persistence in the README.
+
+## Route Q navigation update
+
+- Added a policy that plans rescue routes using current walls, hazards and deadlines, then uses learned Q-values to choose among equivalent moves.
+- Added Route Q to training, deployment, model storage and evaluation.
+- Corrected Analytics reconstruction of mixed training maps.
+- Added a reproducible comparison and saved a trained Route Q bundle. See [the report](docs/ROUTE_Q.md).
+
 ## Version 4 ? Phase 1
 
 - Removed the voice system, its API and dashboard integrations, acoustic checks and NumPy dependency.

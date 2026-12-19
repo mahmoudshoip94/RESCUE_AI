@@ -1,4 +1,46 @@
+# RESCUE AI 3D
+
+This independent copy adds a local WebGL rescue scene. The simulation, training,
+online learning and analytics still use the Python engine. Models and online
+updates are stored inside this copy.
+
+## Start the 3D copy
+
+On macOS or Linux run `./run.sh` from this folder. On Windows run `run.bat`.
+Open http://127.0.0.1:3101 after startup. The API listens on port 8101, leaving
+the original version's ports 3000 and 8000 available.
+
+Alternatively run these commands in separate terminals from this folder.
+
+```sh
+python3 -m backend.app
+python3 -m http.server 3101 --bind 127.0.0.1 --directory frontend
+```
+
+The 3D view opens by default when WebGL is available. Drag to orbit, scroll to
+zoom, or focus the scene and use arrow keys, +, - and Home. Reset camera restores
+the default angle. Use 2D view for the original grid. WebGL failures switch to
+2D automatically. The scene shows the engine's discrete positions with visual
+interpolation between moves. It does not change the policies or physics.
+
+Run tests with `python3 -B -m unittest discover -s backend/tests -v`.
+The historical documentation below describes the original version and its ports.
+
+---
+
 # RESCUE_AI - Version 4, Phase 4
+
+## Two robots with online learning
+
+Load Cooperative model `1797692026193009000` in Training, then select Cooperative in Simulation. It uses two hierarchical responders with separate goal and action tables. The second robot starts in a distant reachable cell, avoiding hazards and victims where possible. Automatic deployment enables online updates for Cooperative missions and dynamic maps. Choose Fixed policy to freeze learning. Online updates are saved separately when a mission finishes or resets. Each robot selects the nearest reachable waiting victim, reserving a separate target when possible. It checks its target again on every turn. The action policy chooses among shortest routes with fewer hazard entries when a route is available.
+
+The saved model used 1,200 mixed map episodes with seed 93. Its final 200 training episodes had 81% full success. See [Cooperative results](docs/cooperative-results.json) for 20 episodes per difficulty and map type.
+
+## Route Q
+
+The Training page includes **Route Q**, which combines Q-learning with a planner that checks walls, hazards and victim deadlines. The planner recalculates after each action. Q-values choose between moves on equally ranked rescue routes. The saved Route Q bundle can be selected in the model library and used in Simulation or Analytics.
+
+The [Route Q report](docs/ROUTE_Q.md) explains the method, measured results and limitations. The [raw results](docs/route-q-results.json) contain the full metrics.
 
 Train one or two autonomous responders to reach and rescue every victim on a variable-size grid before the step limit. Energy consumption is measured in EU and never ends a mission.
 

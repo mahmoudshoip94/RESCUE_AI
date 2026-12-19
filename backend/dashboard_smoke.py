@@ -33,7 +33,7 @@ class Frontend(Quiet, SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/javascript")
         self.end_headers()
         self.wfile.write(Path("frontend/script.js").read_bytes().replace(
-            b":8000", f":{self.server.api_port}".encode()))
+            b":8101", f":{self.server.api_port}".encode()))
 
 
 def run(page, url, output):
@@ -44,7 +44,15 @@ def run(page, url, output):
     page.wait_for_selector("#connection.online")
     assert page.locator("#run").is_disabled()
     assert page.locator('input[type=checkbox]').count() == 0
-    assert page.locator("canvas").count() == 1
+    assert page.locator("canvas").count() == 2
+    assert page.locator("#scene3d").is_visible() or page.locator("#grid2d").is_visible()
+    if page.locator("#scene3d").is_visible():
+        page.click("#view2d")
+        assert page.locator("#grid2d").is_visible()
+        page.click("#view3d")
+        assert page.locator("#scene3d").is_visible()
+        page.locator("#scene3d").press("ArrowRight")
+        page.click("#cameraReset")
     assert not any(text.lower() in {"up", "down", "left", "right", "rescue", "wait"}
                    for text in page.locator("#simulation button").all_text_contents())
     def visit(name):
